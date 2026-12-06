@@ -1,6 +1,7 @@
 export type Platform = 'instagram'|'youtube'|'linkedin'|'x'|'whatsapp';
 export type StudioPost = {
   id:string; date:string; platform:Platform;format:string;seriesKey:string;seriesName:string;
+  countryEpisode?:{number:number;country:string};
   title:string;hook:string;hookAlternatives:string[];copy:string;script:string;
   caption:string;shotLocation:string;shotList:Array<{time:string;shot:string;direction:string;spokenLine?:string}>;
   slides:Array<{headline:string;copy:string;visual:string}>;cover:string;hashtags:string[];

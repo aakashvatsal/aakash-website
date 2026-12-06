@@ -99,13 +99,14 @@ export function HealthTodayWorkspace() {
   const [alcoholType, setAlcoholType] = useState("");
   const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
   const executionRefreshInFlight = useRef(false);
+  const loadSequence = useRef(0);
+  const activeDate = useRef(dateKey);
+  activeDate.current = dateKey;
 
   const load = useCallback(async () => {
+    const requestId = ++loadSequence.current;
     let window = await getHealthPlanWindow(7);
-    if (
-      !window.coverage.isCovered ||
-      !window.days.some((item) => item.dateKey === dateKey)
-    ) {
+    if (!window.days.some((item) => item.dateKey === dateKey)) {
       window = await ensureHealthPlan(false, 7).catch(() => window);
     }
     const [execution, insight, morningBrief] = await Promise.all([
@@ -113,11 +114,13 @@ export function HealthTodayWorkspace() {
       getHealthIntelligence(30).catch(() => null),
       getHealthMorningBrief().catch(() => null),
     ]);
-    setDay(window.days.find((item) => item.dateKey === dateKey) ?? window.days[0] ?? null);
+    if (requestId !== loadSequence.current || activeDate.current !== dateKey || todayInIndia() !== dateKey) return;
+    const exactDay = window.days.find((item) => item.dateKey === dateKey) ?? null;
+    setDay(exactDay);
     setProgress(execution);
     setIntelligence(insight);
     setBrief(morningBrief);
-    setError("");
+    setError(exactDay ? "" : "Today’s plan is not available yet. Retrying automatically.");
     if (execution) {
       setSmokingStatus(execution.feedback.smoking?.status ?? "untracked");
       setSmokingQuantity(execution.feedback.smoking?.quantity?.toString() ?? "");
@@ -133,7 +136,7 @@ export function HealthTodayWorkspace() {
     executionRefreshInFlight.current = true;
     try {
       const execution = await getHealthDailyProgress(dateKey).catch(() => null);
-      if (execution) {
+      if (execution && activeDate.current === dateKey && todayInIndia() === dateKey) {
         setProgress(execution);
         setSmokingStatus(execution.feedback.smoking?.status ?? "untracked");
         setSmokingQuantity(execution.feedback.smoking?.quantity?.toString() ?? "");
@@ -171,21 +174,30 @@ export function HealthTodayWorkspace() {
     let lastRefreshAt = Date.now();
 
     const refreshIfVisible = async (force = false) => {
-      if (document.visibilityState !== "visible" || inFlight) return;
+      if (document.visibilityState !== "visible") return;
 
       const currentDateKey = todayInIndia();
       if (currentDateKey !== dateKey) {
+        activeDate.current = currentDateKey;
+        loadSequence.current++;
+        setDay(null); setProgress(null); setIntelligence(null); setBrief(null);
+        setLastRefreshedAt(null);
+        setSmokingStatus("untracked"); setSmokingQuantity(""); setSmokingType("");
+        setAlcoholStatus("untracked"); setAlcoholQuantity(""); setAlcoholType("");
         setDateKey(currentDateKey);
         return;
       }
 
+      if (inFlight) return;
       const now = Date.now();
       if (!force && now - lastRefreshAt < HEALTH_TODAY_FOCUS_REFRESH_GUARD_MS) return;
 
       inFlight = true;
       lastRefreshAt = now;
       try {
-        await refreshExecutionOnly();
+        // Full load when today is absent (e.g. another planner run held the lease).
+        if (!day || day.dateKey !== dateKey) await refreshToday(false);
+        else await refreshExecutionOnly();
       } catch (value) {
         setError(value instanceof Error ? value.message : "Unable to refresh Health today.");
       } finally {
@@ -197,7 +209,9 @@ export function HealthTodayWorkspace() {
       () => void refreshIfVisible(true),
       HEALTH_TODAY_AUTO_REFRESH_MS,
     );
-    const handleFocus = () => void refreshIfVisible();
+    const midnight = new Date(`${dateKey}T00:00:00+05:30`).getTime() + 86_400_000;
+    const midnightId = window.setTimeout(() => void refreshIfVisible(true), Math.max(0, midnight - Date.now()) + 100);
+    const handleFocus = () => void refreshIfVisible(true);
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") void refreshIfVisible();
     };
@@ -207,16 +221,18 @@ export function HealthTodayWorkspace() {
 
     return () => {
       window.clearInterval(intervalId);
+      window.clearTimeout(midnightId);
       window.removeEventListener("focus", handleFocus);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [dateKey, refreshExecutionOnly]);
+  }, [dateKey, day, refreshExecutionOnly, refreshToday]);
 
   async function changeTask(key: string, status: HealthRoutineTaskStatus) {
     setBusy(key);
     setError("");
     try {
       const updatedProgress = await updateHealthRoutineTask(dateKey, key, status);
+      if (activeDate.current !== dateKey || todayInIndia() !== dateKey) return;
       setProgress(updatedProgress);
       setLastRefreshedAt(new Date());
     } catch (value) {
@@ -240,6 +256,7 @@ export function HealthTodayWorkspace() {
           ? { alcoholQuantity: Number(alcoholQuantity), alcoholUnit: "drinks", alcoholType }
           : {}),
       });
+      if (activeDate.current !== dateKey || todayInIndia() !== dateKey) return;
       setProgress(updatedProgress);
       setLastRefreshedAt(new Date());
     } catch (value) {

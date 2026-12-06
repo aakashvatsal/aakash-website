@@ -1296,6 +1296,7 @@ export function MediaStudioManager() {
                     : "Evergreen · no verified trend attribution"}
                 </p>
 
+                {selectedPost.countryEpisode && <p className="mt-2 text-sm font-bold text-lime-300">World A to Z · Day {selectedPost.countryEpisode.number} · {selectedPost.countryEpisode.country}</p>}
                 {selectedPost.storyArc && (
                   <p className="mt-2 text-sm text-white/60">
                     Story progression: {selectedPost.storyArc}
@@ -1375,12 +1376,13 @@ export function MediaStudioManager() {
                         (!selectedPost.title ||
                           (!selectedPost.script &&
                             !selectedPost.copy &&
+                            !selectedPost.caption &&
                             !selectedPost.slides?.length))
                       }
                       onClick={() => improvePost(selectedPost)}
                       className="rounded-xl border border-amber-300/40 px-3 py-2 text-sm font-bold text-amber-200"
                     >
-                      Improve this package · 1 AI request
+                      Improve this package · up to 3 AI requests
                     </button>
 
                     <button
@@ -1402,28 +1404,28 @@ export function MediaStudioManager() {
               </div>
 
               <div className="grid gap-4 lg:grid-cols-2">
-                <CopyPanel title="Selected opening hook" value={selectedPost.hook} />
-                <CopyPanel title="Alternative hooks" value={selectedPost.hookAlternatives.join("\n\n")} />
+                {selectedPost.format !== "story" && <>
+                  <CopyPanel title="Selected opening hook" value={selectedPost.hook} />
+                  <CopyPanel title="Alternative hooks" value={selectedPost.hookAlternatives.join("\n\n")} />
+                </>}
 
-                {isTextPost ? (
+                {selectedPost.format === "story" ? null : isTextPost ? (
                   <CopyPanel title="Publish-ready post" value={selectedPost.copy} />
                 ) : isVideoPost ? (
                   <>
                     <CopyPanel title="Word-for-word script" value={selectedPost.script} />
-                    {!!selectedPost.copy && <CopyPanel title="Post description" value={selectedPost.copy} />}
                     <CopyPanel title="Final caption" value={selectedPost.caption} />
                     <CopyPanel title="Cover / thumbnail" value={selectedPost.cover} />
                     <CopyPanel title="Where to shoot" value={selectedPost.shotLocation} />
                   </>
                 ) : (
                   <>
-                    <CopyPanel title="Direct-to-post copy" value={selectedPost.copy} />
                     <CopyPanel title="Final caption" value={selectedPost.caption} />
-                    <CopyPanel title="Cover / visual direction" value={selectedPost.cover} />
-                    <CopyPanel title="Where to capture visuals" value={selectedPost.shotLocation} />
+                    {selectedPost.format === "image" && <CopyPanel title="Visual direction" value={selectedPost.cover} />}
                   </>
                 )}
-                <CopyPanel title="Pinned comment" value={selectedPost.pinnedComment} />
+                {isVideoPost && ["instagram", "youtube"].includes(selectedPost.platform) && <CopyPanel title="Pinned comment" value={selectedPost.pinnedComment} />}
+                {selectedPost.format !== "story" && !!selectedPost.hashtags?.length && <CopyPanel title="Hashtags" value={selectedPost.hashtags.join(" ")} />}
               </div>
 
               {isTextPost && selectedPost.platform === "x" && (
@@ -1451,7 +1453,7 @@ export function MediaStudioManager() {
 
               {!isTextPost && !!selectedPost.slides?.length && (
                 <div className="rounded-2xl border border-white/10 p-5">
-                  <h3 className="font-black">Slides / frames</h3>
+                  <h3 className="font-black">{selectedPost.format === "story" ? "Story frames · overlay text and visuals" : "Carousel slides"}</h3>
 
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     {selectedPost.slides.map((slide, i) => (
@@ -1460,7 +1462,7 @@ export function MediaStudioManager() {
                         className="rounded-xl bg-white/[0.03] p-3 text-sm"
                       >
                         <strong>
-                          {i + 1}. {slide.headline}
+                          {i + 1}. {slide.headline || "Frame"}
                         </strong>
 
                         <p className="mt-2">{slide.copy}</p>
@@ -1713,6 +1715,7 @@ function CopyPanel({
   title: string;
   value: string;
 }) {
+  if (!value?.trim()) return null;
   return (
     <div className="rounded-2xl border border-white/10 p-4">
       <div className="flex items-center justify-between gap-2">
