@@ -9,6 +9,7 @@ import {
   type SeriesPitch,
   type SeriesReview,
   type StudioGrowth,
+  type StudioGenerationJob,
   type StudioOverview,
   type StudioPost,
   type StudioRelease,
@@ -109,6 +110,8 @@ export function MediaStudioManager() {
   const [series, setSeries] = useState<Series[]>([]);
   const [growth, setGrowth] = useState<StudioGrowth | null>(null);
   const [busy, setBusy] = useState("");
+  const [generation, setGeneration] = useState<StudioGenerationJob | null>(null);
+  const generationRunning = generation?.status === "running";
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
@@ -207,6 +210,43 @@ export function MediaStudioManager() {
     }
   }, [tab]);
 
+  useEffect(() => {
+    let disposed = false;
+    let polling = false;
+    let previous: StudioGenerationJob | null = null;
+    const poll = async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        const { job } = await studioRequest<{job:StudioGenerationJob | null}>("studio/generation");
+        if (disposed) return;
+        setGeneration(job);
+        if (job?.status === "running") {
+          const calendar = await studioRequest<StudioOverview>("studio");
+          if (!disposed) setOverview(calendar);
+        } else if (job && (previous?.status === "running" || previous?.id !== job.id)) {
+          await refresh();
+          if (disposed) return;
+          const written = job.results.reduce((n, r) => n + (r.written ?? 0), 0);
+          const total = job.results.reduce((n, r) => n + (r.total ?? 0), 0);
+          const ready = job.results.reduce((n, r) => n + (r.ready ?? 0), 0);
+          const retained = job.results.reduce((n, r) => n + (r.retained ?? 0), 0);
+          const failures = job.results.filter(r => r.error || r.unfinished || r.status === "error" || r.status === "generating");
+          setMessage(`${job.results.length}/${job.dates.length} dates processed. ${written}/${total} writing packs complete; ${ready} editorial-ready. ${retained ? `${retained} original drafts retained. ` : ""}${failures.length ? "Some dates still need writing; choose Generate All 7 Days or retry the individual day." : "Complete drafts may still need editorial or factual review."}`);
+          if (failures.length) setError(failures.map(r => `${r.date}: ${r.error || r.status}`).join(" | "));
+        } else if (!job && previous?.status === "running") {
+          setError("Generation worker restarted. Completed assets are saved; use Generate All 7 Days to resume unfinished writing.");
+        }
+        previous = job;
+      } catch (e) {
+        if (!disposed && previous?.status === "running") setError(`Could not refresh generation progress: ${e instanceof Error ? e.message : String(e)}. Retrying automatically.`);
+      } finally { polling = false; }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 4000);
+    return () => { disposed = true; window.clearInterval(timer); };
+  }, [refresh]);
+
   const selectedDay = overview?.days[dayIndex];
   const isVideoPost = selectedPost ? ['reel', 'short', 'long_video'].includes(selectedPost.format) : false;
   const isTextPost = selectedPost?.format === 'text';
@@ -228,7 +268,7 @@ export function MediaStudioManager() {
   };
 
   const run = async (name: string, fn: () => Promise<void>) => {
-    if (busy) return;
+    if (busy || generationRunning) return;
 
     setBusy(name);
     setError("");
@@ -352,64 +392,15 @@ export function MediaStudioManager() {
       flash("Removed from future plans. Historical posts preserved.");
     });
 
-  const generateDay = (date: string, replace = false) =>
-    run("generate", async () => {
-      const result = await studioRequest<{
-        ready?: number;
-        total?: number;
-        error?: string;
-      }>("studio/generate", "POST", { date, replace });
-
-      await refresh();
-
-      flash(
-        `${date}: ${result.ready ?? 0} of ${
-          result.total ?? 0
-        } writing packs ready. Review incomplete packs before publishing.`
-      );
+  const startWriting = (date?: string, replace = false) =>
+    run("startWriting", async () => {
+      const job = await studioRequest<StudioGenerationJob>("studio/generation", "POST", { date, replace });
+      setGeneration(job);
+      setMessage(`${replace ? "Rewriting" : "Generating"} ${job.dates.length === 1 ? job.dates[0] : "all seven days"}. Progress is saved asset by asset.`);
     });
 
-  const generateAll = () =>
-    run("generateAll", async () => {
-      if (!overview?.seriesReady) {
-        throw new Error("Activate between 5 and 8 series first.");
-      }
-
-      let done = 0;
-      const failures: string[] = [];
-
-      for (const date of overview.days.map((d) => d.date)) {
-        setMessage(
-          `Writing unfinished assets for ${date} (${done + 1}/8)…`
-        );
-
-        try {
-          await studioRequest("studio/generate", "POST", {
-            date,
-            replace: false,
-          });
-        } catch (e) {
-          failures.push(
-            `${date}: ${e instanceof Error ? e.message : String(e)}`
-          );
-        }
-
-        done++;
-        await refresh();
-      }
-
-      if (failures.length) {
-        setError(
-          `Some dates could not be processed: ${failures.join(" | ")}`
-        );
-      }
-
-      flash(
-        `Eight calendar days checked. ${
-          8 - failures.length
-        }/8 processed; completed packages were preserved. Open any remaining Writing Failed cards to retry.`
-      );
-    });
+  const generateDay = (date: string, replace = false) => startWriting(date, replace);
+  const generateAll = (replace = false) => startWriting(undefined, replace);
 
   const setPostReady = (p: StudioPost) =>
     run("ready", async () => {
@@ -601,7 +592,7 @@ export function MediaStudioManager() {
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 p-4">
             <div>
               <div className="font-bold">
-                Today + seven future days
+                Seven-day plan · today + six future days
               </div>
               <p className="text-xs text-white/50">
                 Automatic daily fill at 05:05 IST. AI writes and
@@ -611,21 +602,35 @@ export function MediaStudioManager() {
               </p>
             </div>
 
+            <div className="flex flex-wrap gap-2">
             <button
               disabled={
-                !!busy ||
+                (!!busy || generationRunning) ||
                 loading ||
                 !loaded.overview ||
                 !loaded.series ||
                 !overview?.seriesReady
               }
-              onClick={generateAll}
+              onClick={() => generateAll(false)}
               className="rounded-xl bg-[#C6FF32] px-4 py-2.5 font-bold text-black disabled:opacity-40"
             >
-              {busy === "generateAll"
-                ? "Generating…"
-                : "Fill Missing Days"}
+              {generationRunning && generation?.mode === "fill" ? "Generating…" : "Generate All 7 Days"}
             </button>
+              <button
+                disabled={!!busy || generationRunning || loading || !overview?.seriesReady}
+                onClick={() => {
+                  if (window.confirm("Rewrite the entire seven-day plan? This uses AI credits. Linked production and published packages are protected, and weaker replacements are rejected unless they pass editorial review.")) void generateAll(true);
+                }}
+                className="rounded-xl border border-amber-300/40 px-4 py-2.5 font-bold text-amber-200 disabled:opacity-40"
+              >{generationRunning && generation?.mode === "rewrite" ? "Rewriting…" : "Regenerate All 7 Days"}</button>
+            </div>
+            {generationRunning && generation && (
+              <div role="status" className="w-full space-y-2 text-sm text-white/70">
+                <div>{generation.mode === "rewrite" ? "Rewriting" : "Writing"} {generation.currentDate || "starting"} · {generation.results.length}/{generation.dates.length} dates processed</div>
+                <progress className="h-2 w-full accent-[#C6FF32]" max={generation.dates.length} value={generation.results.length} />
+                <div className="text-xs">Assets are saved as they finish. You can refresh this page and reconnect to the running job.</div>
+              </div>
+            )}
           </div>
 
           {loaded.overview &&
@@ -679,20 +684,20 @@ export function MediaStudioManager() {
 
                 <div className="flex flex-wrap gap-2">
                   <button
-                    disabled={!!busy}
+                    disabled={(!!busy || generationRunning)}
                     onClick={() =>
                       generateDay(selectedDay.date, false)
                     }
                     className="rounded-xl border border-white/20 px-4 py-2 text-sm font-bold"
                   >
                     {selectedDay.posts.length
-                      ? "Retry Unfinished"
-                      : "Write Day"}
+                      ? "Complete Missing Writing"
+                      : "Generate This Day"}
                   </button>
 
                   {selectedDay.posts.length > 0 && (
                     <button
-                      disabled={!!busy}
+                      disabled={(!!busy || generationRunning)}
                       onClick={() => {
                         if (
                           window.confirm(
@@ -704,7 +709,7 @@ export function MediaStudioManager() {
                       }}
                       className="rounded-xl border border-amber-300/30 px-4 py-2 text-sm font-bold text-amber-200"
                     >
-                      Rewrite Entire Day (AI credits)
+                      Regenerate This Day
                     </button>
                   )}
                 </div>
@@ -731,8 +736,7 @@ export function MediaStudioManager() {
 
               {selectedDay.posts.length === 0 && (
                 <div className="rounded-2xl border border-dashed border-white/20 p-8 text-center text-white/50">
-                  No writing packs yet. Choose Write Day or Fill
-                  Missing Days.
+                  No writing packs yet. Choose Generate This Day or Generate All 7 Days.
                 </div>
               )}
 
@@ -900,7 +904,7 @@ export function MediaStudioManager() {
 
                   {s.status === "active" ? (
                     <button
-                      disabled={!!busy}
+                      disabled={(!!busy || generationRunning)}
                       onClick={() =>
                         updateSeriesStatus(s, "paused")
                       }
@@ -910,7 +914,7 @@ export function MediaStudioManager() {
                     </button>
                   ) : (
                     <button
-                      disabled={!!busy || active >= 8}
+                      disabled={(!!busy || generationRunning) || active >= 8}
                       onClick={() =>
                         updateSeriesStatus(s, "active")
                       }
@@ -921,7 +925,7 @@ export function MediaStudioManager() {
                   )}
 
                   <button
-                    disabled={!!busy}
+                    disabled={(!!busy || generationRunning)}
                     onClick={() => analyzeSaved(s)}
                     className="rounded-lg border border-white/20 px-3 py-1.5 text-xs font-bold"
                   >
@@ -929,7 +933,7 @@ export function MediaStudioManager() {
                   </button>
 
                   <button
-                    disabled={!!busy}
+                    disabled={(!!busy || generationRunning)}
                     onClick={() => remove(s)}
                     className="rounded-lg border border-red-500/30 px-3 py-1.5 text-xs text-red-200"
                   >
@@ -1116,7 +1120,7 @@ export function MediaStudioManager() {
                 <button
                   type="button"
                   disabled={
-                    !!busy ||
+                    (!!busy || generationRunning) ||
                     draft.name.trim().length < 4 ||
                     draft.angle.trim().length < 25 ||
                     !draft.channels.length
@@ -1130,7 +1134,7 @@ export function MediaStudioManager() {
                 <button
                   type="button"
                   disabled={
-                    !!busy ||
+                    (!!busy || generationRunning) ||
                     draft.name.trim().length < 4 ||
                     draft.angle.trim().length < 25 ||
                     !draft.channels.length
@@ -1350,7 +1354,7 @@ export function MediaStudioManager() {
                   ) : (
                     <button
                       disabled={
-                        !!busy ||
+                        (!!busy || generationRunning) ||
                         selectedPost.status !== "ready" ||
                         !selectedPost.editorial?.pass
                       }
@@ -1372,7 +1376,7 @@ export function MediaStudioManager() {
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button
                       disabled={
-                        !!busy ||
+                        (!!busy || generationRunning) ||
                         (!selectedPost.title ||
                           (!selectedPost.script &&
                             !selectedPost.copy &&
@@ -1387,7 +1391,7 @@ export function MediaStudioManager() {
 
                     <button
                       disabled={
-                        !!busy || !selectedPost.editorial?.pass
+                        (!!busy || generationRunning) || !selectedPost.editorial?.pass
                       }
                       onClick={() => setPostReady(selectedPost)}
                       title={
@@ -1688,7 +1692,7 @@ export function MediaStudioManager() {
 
           <button
             type="button"
-            disabled={!!busy}
+            disabled={(!!busy || generationRunning)}
             className="rounded-xl border border-white/15 px-4 py-2 text-sm font-bold"
             onClick={() =>
               run("growth", async () =>

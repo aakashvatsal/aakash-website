@@ -49,3 +49,8 @@ export async function studioRequest<T>(path:string,method='GET',body?:unknown):P
   if(!response.ok)throw new Error(Array.isArray(value.message)?value.message.join(', '):value.message||value.error||`HTTP ${response.status}`);
   return value as T;
 }
+
+export type StudioGenerationJob = {
+  id:string;mode:'fill'|'rewrite';dates:string[];status:'running'|'finished';currentDate:string|null;
+  results:Array<{date:string;status:string;total?:number;ready?:number;written?:number;unfinished?:number;retained?:number;error?:string}>;
+};
