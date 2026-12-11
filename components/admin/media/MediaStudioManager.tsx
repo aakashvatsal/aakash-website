@@ -3,6 +3,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import {PersonalBufferGrowth} from "./PersonalBufferGrowth";
+import {suggestedPostingTime} from "@/lib/media-posting-time";
 import {
   studioRequest,
   type Series,
@@ -124,6 +126,7 @@ export function MediaStudioManager() {
   const [releaseAnalytics, setReleaseAnalytics] =
     useState<StudioReleaseAnalytics | null>(null);
   const [selectedPost, setSelectedPost] = useState<StudioPost | null>(null);
+  const [creativeBrief, setCreativeBrief] = useState("");
   const [draft, setDraft] = useState<SeriesPitch>(blank);
   const [editKey, setEditKey] = useState<string | null>(null);
   const [review, setReview] = useState<SeriesReview | null>(null);
@@ -167,6 +170,7 @@ export function MediaStudioManager() {
 
     if (calendar.status === "fulfilled") {
       setOverview(calendar.value);
+      setSelectedPost(old => old ? calendar.value.days.find(d => d.date === old.date)?.posts.find(p => p.id === old.id) ?? old : null);
       setLoaded((s) => ({ ...s, overview: true }));
     } else {
       setOverview(null);
@@ -231,9 +235,12 @@ export function MediaStudioManager() {
           const total = job.results.reduce((n, r) => n + (r.total ?? 0), 0);
           const ready = job.results.reduce((n, r) => n + (r.ready ?? 0), 0);
           const retained = job.results.reduce((n, r) => n + (r.retained ?? 0), 0);
+          const archived = job.results.reduce((n, r) => n + (r.archived ?? 0), 0);
+          const newDrafts = job.results.reduce((n, r) => n + (r.newDrafts ?? 0), 0);
+          const creativePassed = job.results.reduce((n, r) => n + (r.creativePassed ?? 0), 0);
           const failures = job.results.filter(r => r.error || r.unfinished || r.status === "error" || r.status === "generating");
-          setMessage(`${job.results.length}/${job.dates.length} dates processed. ${written}/${total} writing packs complete; ${ready} editorial-ready. ${retained ? `${retained} original drafts retained. ` : ""}${failures.length ? "Some dates still need writing; choose Generate All 7 Days or retry the individual day." : "Complete drafts may still need editorial or factual review."}`);
-          if (failures.length) setError(failures.map(r => `${r.date}: ${r.error || r.status}`).join(" | "));
+          setMessage(`${job.targetId ? "Single asset attempt finished. " : ""}${newDrafts} new drafts saved; ${creativePassed} creative passes; ${written}/${total} writing packs on processed dates; ${ready} owner-approved. ${archived ? `${archived} previous drafts archived. ` : ""}${retained ? `${retained} original drafts retained by older backend. ` : ""}${failures.length ? "Some new drafts need review or replacement failed. Open the affected day for details. Old unapproved drafts are not restored." : "Complete drafts may still need editorial or factual review."}`);
+          if (failures.length) setMessage(prev => `${prev || ""} ${failures.map(r => `${r.date}: ${r.error || r.status}`).join(" | ")}`);
         } else if (!job && previous?.status === "running") {
           setError("Generation worker restarted. Completed assets are saved; use Generate All 7 Days to resume unfinished writing.");
         }
@@ -253,6 +260,7 @@ export function MediaStudioManager() {
   const active = series.filter((x) => x.status === "active").length;
   const totalReady =
     overview?.days.reduce((n, d) => n + d.counts.ready, 0) || 0;
+  const totalWritten = overview?.days.reduce((n, d) => n + (d.counts.written ?? (d.counts.ready + d.counts.needsReview)), 0) || 0;
   const totalScheduled =
     overview?.days.reduce((n, d) => n + d.counts.total, 0) || 0;
   const selectedSeries = series.find((x) => x.key === editKey);
@@ -392,11 +400,11 @@ export function MediaStudioManager() {
       flash("Removed from future plans. Historical posts preserved.");
     });
 
-  const startWriting = (date?: string, replace = false) =>
+  const startWriting = (date?: string, replace = false, postId?: string, brief?: string) =>
     run("startWriting", async () => {
-      const job = await studioRequest<StudioGenerationJob>("studio/generation", "POST", { date, replace });
+      const job = await studioRequest<StudioGenerationJob>("studio/generation", "POST", { date, replace, postId, brief });
       setGeneration(job);
-      setMessage(`${replace ? "Rewriting" : "Generating"} ${job.dates.length === 1 ? job.dates[0] : "all seven days"}. Progress is saved asset by asset.`);
+      setMessage(postId ? "Regenerating only the selected asset. Other drafts are preserved." : `${replace ? "Rewriting" : "Generating"} ${job.dates.length === 1 ? job.dates[0] : "all seven days"}. Progress is saved asset by asset.`);
     });
 
   const generateDay = (date: string, replace = false) => startWriting(date, replace);
@@ -436,7 +444,7 @@ export function MediaStudioManager() {
 
       flash(
         result.improved
-          ? `Improved editorial score to ${
+          ? `Creative review updated to ${
               result.editorial?.score ?? "—"
             }/10. ${result.reason}`
           : result.reason
@@ -470,6 +478,7 @@ export function MediaStudioManager() {
 
   const openPost = (p: StudioPost) => {
     setSelectedPost(p);
+    setCreativeBrief("");
     setTab("create");
   };
 
@@ -477,23 +486,22 @@ export function MediaStudioManager() {
     <main className="space-y-6 text-white">
       <header className="rounded-3xl border border-white/10 bg-white/[0.03] p-5 sm:p-7">
         <div className="text-xs font-black uppercase tracking-[.2em] text-[#C6FF32]">
-          HSAKAA · Media Studio
+          HSAKAA · Brand Studio · Creative Intelligence 1.7
         </div>
 
         <h1 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">
-          Make content worth watching.
+          Build a brand worth following.
         </h1>
 
         <p className="mt-2 max-w-3xl text-sm leading-6 text-white/60">
-          One English-language writer, calendar and growth cockpit.
-          No fake ready scripts. Real stories from your approved life,
-          learning and work.
+          AI reads the selected series and platform’s previous hooks and topics, then writes a new native episode in one request. Independent review follows. Failed writing gets targeted recovery before the calendar moves on.
+          Real experiences, distinctive perspectives and a reason for people to return.
         </p>
 
         <div className="mt-5 flex flex-wrap gap-2">
           <TabButton
             id="calendar"
-            title="8-Day Calendar"
+            title="7-Day Calendar"
             selected={tab === "calendar"}
             onClick={() => setTab("calendar")}
           />
@@ -552,10 +560,15 @@ export function MediaStudioManager() {
 
       {tab === "calendar" && (
         <section className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="rounded-2xl border border-white/10 p-4">
+              <div className="text-xs text-white/55">Writing complete</div>
+              <div className="mt-2 text-3xl font-black">{loaded.overview ? totalWritten : "—"}<span className="text-lg text-white/40">/{loaded.overview ? totalScheduled : "—"}</span></div>
+              <p className="mt-1 text-xs text-white/50">Complete drafts, not publication approval</p>
+            </div>
             <div className="rounded-2xl border border-white/10 p-4">
               <div className="text-xs text-white/55">
-                Writing packs ready
+                Owner-approved writing
               </div>
               <div className="mt-2 text-3xl font-black">
                 {loaded.overview ? totalReady : "—"}
@@ -619,7 +632,7 @@ export function MediaStudioManager() {
               <button
                 disabled={!!busy || generationRunning || loading || !overview?.seriesReady}
                 onClick={() => {
-                  if (window.confirm("Rewrite the entire seven-day plan? This uses AI credits. Linked production and published packages are protected, and weaker replacements are rejected unless they pass editorial review.")) void generateAll(true);
+                  if (window.confirm("Rewrite the entire seven-day plan? This uses AI credits. Ready, production-linked and published packages are protected. Weak concepts are rejected before script writing.")) void generateAll(true);
                 }}
                 className="rounded-xl border border-amber-300/40 px-4 py-2.5 font-bold text-amber-200 disabled:opacity-40"
               >{generationRunning && generation?.mode === "rewrite" ? "Rewriting…" : "Regenerate All 7 Days"}</button>
@@ -666,7 +679,7 @@ export function MediaStudioManager() {
               >
                 <div className="font-bold">{d.date.slice(5)}</div>
                 <div className="text-xs text-white/50">
-                  {d.counts.ready}/{d.counts.total} ready
+                  {d.counts.written ?? (d.counts.ready + d.counts.needsReview)}/{d.counts.total} written · {d.counts.ready} approved
                   {d.counts.writingFailed
                     ? ` · ${d.counts.writingFailed} failed`
                     : ""}
@@ -691,7 +704,7 @@ export function MediaStudioManager() {
                     className="rounded-xl border border-white/20 px-4 py-2 text-sm font-bold"
                   >
                     {selectedDay.posts.length
-                      ? "Complete Missing Writing"
+                      ? "Complete Missing / Legacy Writing"
                       : "Generate This Day"}
                   </button>
 
@@ -701,7 +714,7 @@ export function MediaStudioManager() {
                       onClick={() => {
                         if (
                           window.confirm(
-                            "Rewrite all writing for this day? This uses AI credits and can replace completed drafts."
+                            "Generate fresh ideas for this day? Currently owner-approved and production-linked packages stay unchanged. This uses AI credits."
                           )
                         ) {
                           void generateDay(selectedDay.date, true);
@@ -760,10 +773,11 @@ export function MediaStudioManager() {
                             : "text-amber-300"
                         }
                       >
-                        {cap(post.status)}
+                        {generationRunning && post.reason.startsWith("Queued for this generation job") ? "Queued" : cap(post.status)}
                       </span>
                     </div>
 
+                    <p className="mt-2 text-xs text-lime-300">Suggested {suggestedPostingTime("personal",post.date,post.platform,post.format)} · IST · test slot</p>
                     <h3 className="mt-3 text-lg font-bold">
                       {post.title || "Writing pending"}
                     </h3>
@@ -779,6 +793,7 @@ export function MediaStudioManager() {
                         : "Evergreen · no verified trend"}
                     </p>
 
+                    {post.countryEpisode && <p className="mt-2 text-xs font-semibold text-lime-300">{post.countryEpisode.country} · Country {post.countryEpisode.number}/195 · Part {post.countryEpisode.part ?? 1}/4{!post.countryEpisode.part ? " · Legacy draft" : ""}</p>}
                     {release?.packages.find(
                       (x) =>
                         x.date === post.date &&
@@ -804,6 +819,9 @@ export function MediaStudioManager() {
                       </p>
                     )}
 
+                    {post.reason?.startsWith("Old draft retained:") && (
+                      <p className="mt-2 text-xs text-amber-200">{post.reason}</p>
+                    )}
                     {post.editorial && (
                       <p
                         className={`mt-2 text-xs font-bold ${
@@ -812,8 +830,8 @@ export function MediaStudioManager() {
                             : "text-amber-300"
                         }`}
                       >
-                        Independent editorial{" "}
-                        {post.editorial.score}/10 ·{" "}
+                        Creative review{" "}
+                        {Object.keys(post.editorial.dimensions || {}).length ? `${post.editorial.score}/10` : "Not assessed"} ·{" "}
                         {post.editorial.pass
                           ? "Passed"
                           : "Needs improvement"}
@@ -821,7 +839,7 @@ export function MediaStudioManager() {
                     )}
 
                     <p className="mt-2 text-xs text-white/40">
-                      Open full script & shoot plan
+                      Open content & review details
                     </p>
                   </button>
                 ))}
@@ -1229,6 +1247,7 @@ export function MediaStudioManager() {
                   {selectedPost.seriesName}
                 </div>
 
+                <p className="mt-2 text-xs text-lime-300">Suggested {suggestedPostingTime("personal",selectedPost.date,selectedPost.platform,selectedPost.format)} · IST · initial test slot, not a measured audience peak.</p>
                 <h3 className="mt-2 text-2xl font-black">
                   {selectedPost.title || "Research slot"}
                 </h3>
@@ -1245,6 +1264,18 @@ export function MediaStudioManager() {
                     `· ${selectedPost.reason}`}
                 </div>
 
+                {selectedPost.concept && (
+                  <div className="mt-3 rounded-xl border border-white/15 p-4 text-sm space-y-2">
+                    <p className="font-bold text-lime-300">Why someone would watch</p>
+                    <p>{selectedPost.concept.audienceReason}</p>
+                    <p className="text-white/70"><strong>Idea:</strong> {selectedPost.concept.premise}</p>
+                    <p className="text-white/70"><strong>Opening:</strong> {selectedPost.concept.visual}</p>
+                    <p className="text-white/70"><strong>Payoff:</strong> {selectedPost.concept.payoff}</p>
+                    <p className="text-white/50 text-xs">Source type: {cap(selectedPost.concept.sourceMode)} · {selectedPost.concept.mechanism}</p>
+                    {selectedPost.concept.hookPlanId && <div className="rounded-lg border border-lime-300/25 bg-lime-300/5 p-3"><p className="font-bold text-lime-300">Opening checked against series history</p><p className="mt-1">{selectedPost.hook}</p><p className="mt-1 text-xs text-white/60">The opening is reserved before the draft is accepted. {selectedPost.concept.seriesMemory ? `AI received ${selectedPost.concept.seriesMemory.includedHookCount} of ${selectedPost.concept.seriesMemory.knownHookCount} known hooks for this series ${selectedPost.countryEpisode ? "across its platforms" : `on ${selectedPost.concept.seriesMemory.platform || "its previous generation scope"}`} and ${selectedPost.concept.seriesMemory.priorInstallmentCount} installment summaries before generation. Known hooks in the generation scope were checked locally before accepting the new draft.` : "This draft predates series-memory planning."}</p></div>}
+                    {!!selectedPost.concept.researchSources?.length && <div className="space-y-2 rounded-lg border border-white/10 p-3"><p className="font-bold">Documentary reference material · verify claims before publication</p>{selectedPost.concept.researchSources.map((source,index)=><div key={`${source.url}:${index}`}><a href={source.url} target="_blank" rel="noreferrer" className="text-lime-300 underline">{source.title}</a><p className="text-white/70 text-xs">{source.facts}</p></div>)}</div>}
+                  </div>
+                )}
                 {selectedPost.editorial && (
                   <div className="mt-3 rounded-xl border border-white/15 bg-white/[0.03] p-4 text-sm">
                     <p
@@ -1254,8 +1285,8 @@ export function MediaStudioManager() {
                           : "text-amber-200"
                       }`}
                     >
-                      Independent editorial preflight:{" "}
-                      {selectedPost.editorial.score}/10 ·{" "}
+                      Independent creative review:{" "}
+                      {Object.keys(selectedPost.editorial.dimensions || {}).length ? `${selectedPost.editorial.score}/10` : "Not assessed"} ·{" "}
                       {selectedPost.editorial.pass
                         ? "Passed"
                         : "Not yet passed"}
@@ -1274,6 +1305,7 @@ export function MediaStudioManager() {
                       ))}
                     </div>
 
+                    {selectedPost.brandReview?.explanation && <p className="mt-2 text-white/80">{selectedPost.brandReview.explanation}</p>}
                     {!!selectedPost.editorial.issues?.length && (
                       <ul className="mt-3 list-disc space-y-1 pl-4 text-amber-100/80">
                         {selectedPost.editorial.issues
@@ -1285,10 +1317,7 @@ export function MediaStudioManager() {
                     )}
 
                     <p className="mt-3 text-xs text-white/45">
-                      Automated editorial screening, not a
-                      prediction of views or watch time. Final
-                      creative and publishing approval remain
-                      human decisions.
+                      Promising ideas can become drafts without passing final review. Finished writing still needs 9/10 overall, at least 8/10 in every criterion, no blocking issues, and your confirmation. This is not a prediction of views or watch time.
                     </p>
                   </div>
                 )}
@@ -1300,7 +1329,7 @@ export function MediaStudioManager() {
                     : "Evergreen · no verified trend attribution"}
                 </p>
 
-                {selectedPost.countryEpisode && <p className="mt-2 text-sm font-bold text-lime-300">World A to Z · Day {selectedPost.countryEpisode.number} · {selectedPost.countryEpisode.country}</p>}
+                {selectedPost.countryEpisode && <p className="mt-2 text-sm font-bold text-lime-300">World A to Z · Country {selectedPost.countryEpisode.number}/195 · {selectedPost.countryEpisode.country} · Part {selectedPost.countryEpisode.part ?? 1}/4</p>}
                 {selectedPost.storyArc && (
                   <p className="mt-2 text-sm text-white/60">
                     Story progression: {selectedPost.storyArc}
@@ -1372,6 +1401,15 @@ export function MediaStudioManager() {
                   </p>
                 </div>
 
+                {selectedPost.status !== "ready" && !currentRelease?.publicationId && (
+                  <div className="mt-4 space-y-2 rounded-xl border border-white/15 p-3">
+                    <p className="font-bold text-white">Try a different idea for this asset</p>
+                    <p className="text-xs text-white/60">Leave blank to let AI plan the next installment from the selected series’s previous hooks and episodes. Optionally give it a new topic or direction. Country episodes need Source: (HTTPS URL) and Facts: on separate lines if no documentary material is available. Do not enter private information.</p>
+                    <textarea value={creativeBrief} onChange={e => setCreativeBrief(e.target.value)} maxLength={1000} rows={3} placeholder="Example: checkout error recovery" className="w-full rounded-lg border border-white/15 bg-black/30 p-2 text-sm text-white" />
+                    <button disabled={!!busy || generationRunning} onClick={() => startWriting(selectedPost.date, true, selectedPost.id, creativeBrief.trim())} className="rounded-lg bg-lime-300 px-3 py-2 text-sm font-bold text-black disabled:opacity-40">{selectedPost.status === "writing_failed" ? "Retry only this missing asset" : "Generate only this asset"}</button>
+                    <p className="text-xs text-white/50">AI sees the series and platform history before writing. The new opening is checked and reserved before the draft is accepted. Nothing is approved or published automatically.</p>
+                  </div>
+                )}
                 {selectedPost.status !== "ready" && (
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button
@@ -1386,7 +1424,7 @@ export function MediaStudioManager() {
                       onClick={() => improvePost(selectedPost)}
                       className="rounded-xl border border-amber-300/40 px-3 py-2 text-sm font-bold text-amber-200"
                     >
-                      Improve this package · up to 3 AI requests
+                      Review or replace weak idea · up to 3 AI requests
                     </button>
 
                     <button
@@ -1401,7 +1439,7 @@ export function MediaStudioManager() {
                       }
                       className="rounded-xl border border-lime-300/40 px-3 py-2 text-sm font-bold text-lime-300 disabled:opacity-40"
                     >
-                      I reviewed it · Mark writing ready
+                      I verified facts & personal claims · Mark ready
                     </button>
                   </div>
                 )}
@@ -1486,6 +1524,7 @@ export function MediaStudioManager() {
 
       {tab === "growth" && (
         <section className="space-y-4">
+          <PersonalBufferGrowth />
           <div>
             <h2 className="text-xl font-black">
               First 1,000 · real followers

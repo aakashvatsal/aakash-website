@@ -6,6 +6,7 @@
  */
 export function requiresVerifiedOwnerSession(path: readonly string[]): boolean {
   return (
+    (path[0] === "wealth" && path[1] === "studio") ||
     (path[0] === "hsakaa" && path[1] === "private") ||
     (path[0] === "integrations" &&
       path[1] === "slack" &&

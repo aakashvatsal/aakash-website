@@ -1,11 +1,13 @@
 export type Platform = 'instagram'|'youtube'|'linkedin'|'x'|'whatsapp';
 export type StudioPost = {
   id:string; date:string; platform:Platform;format:string;seriesKey:string;seriesName:string;
-  countryEpisode?:{number:number;country:string};
+  countryEpisode?:{number:number;country:string;part?:number};
   title:string;hook:string;hookAlternatives:string[];copy:string;script:string;
   caption:string;shotLocation:string;shotList:Array<{time:string;shot:string;direction:string;spokenLine?:string}>;
   slides:Array<{headline:string;copy:string;visual:string}>;cover:string;hashtags:string[];
   pinnedComment:string;storyArc?:string;evidenceId?:string;
+  concept?:{title:string;hook:string;alternateHook:string;premise:string;mechanism:string;payoff:string;visual:string;audienceReason:string;sourceMode:string;evidenceId:string;hookPlanId?:string;seriesMemory?:{platform?:string;seriesKey?:string;knownHookCount:number;includedHookCount:number;priorInstallmentCount:number};researchSources?:Array<{title:string;url:string;facts:string}>};
+  brandReview?:{explanation:string;hardBlocks:string[];version:string};
   editorial?:{score:number;pass:boolean;dimensions:Record<string,number>;issues:string[];version:string};
   trend?:{status:'evergreen'|'verified_signal';title?:string;source?:string;url?:string;publishedAt?:string};
   status:'ready'|'needs_review'|'needs_input'|'writing_failed';reason:string;
@@ -14,7 +16,7 @@ export type StudioOverview = {
   today:string;through:string;activeSeriesCount:number;seriesReady:boolean;minActive:number;maxActive:number;missingRequiredChannels?:string[];
   days:Array<{date:string;status:string;error?:string|null;posts:StudioPost[];
     usage?:{calls:number;inputTokens:number;outputTokens:number;reasoningTokens:number;outputReserved:number;maxCalls:number;maxOutputBudget:number};
-    counts:{total:number;ready:number;needsInput:number;needsReview:number;writingFailed?:number}}>;
+    counts:{total:number;ready:number;needsInput:number;needsReview:number;written?:number;writingFailed?:number}}>;
 };
 export type StudioGrowth = {generatedAt:string;goal:string;
   platforms:Array<{platform:string;followers:number|null;weeklyChange:number|null;target:number;remaining:number|null;note:string}>;
@@ -51,6 +53,6 @@ export async function studioRequest<T>(path:string,method='GET',body?:unknown):P
 }
 
 export type StudioGenerationJob = {
-  id:string;mode:'fill'|'rewrite';dates:string[];status:'running'|'finished';currentDate:string|null;
-  results:Array<{date:string;status:string;total?:number;ready?:number;written?:number;unfinished?:number;retained?:number;error?:string}>;
+  id:string;targetId?:string;mode:'fill'|'rewrite';dates:string[];status:'running'|'finished';currentDate:string|null;
+  results:Array<{date:string;status:string;total?:number;ready?:number;written?:number;unfinished?:number;retained?:number;archived?:number;newDrafts?:number;creativePassed?:number;error?:string}>;
 };

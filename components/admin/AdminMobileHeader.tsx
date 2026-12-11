@@ -150,6 +150,7 @@ const navigation: NavigationItem[] = [
       },
     ],
   },
+  { title: "Wealth Studio", href: "/admin/wealth", icon: TrendingUp },
   {
     title: "Media",
     icon: Radio,
