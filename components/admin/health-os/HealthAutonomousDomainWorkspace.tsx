@@ -1,13 +1,16 @@
 "use client";
 
+import Link from "next/link";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarDays, Loader2, RefreshCw, Send } from "lucide-react";
 
+import { DomainProducts, DomainPhotoEvidence } from "./HealthDomainEvidence";
+import { HealthGymGoal } from "./HealthGymGoal";
 import { FullHealthNutritionPlan } from "./FullHealthNutritionPlan";
 
 import {
   createHealthOwnerUpdate,
-  ensureHealthPlan,
   getHealthOwnerUpdates,
   getHealthPlanWindow,
 } from "@/lib/api/health-planner";
@@ -84,25 +87,20 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
   const [updates, setUpdates] = useState<HealthOwnerUpdate[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState("");
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
-    const [initialWindow, recent] = await Promise.all([
-      getHealthPlanWindow(7),
-      getHealthOwnerUpdates(domain, 5),
-    ]);
-    const window = initialWindow.coverage.isCovered
-      ? initialWindow
-      : await ensureHealthPlan(false, 7).catch(() => initialWindow);
-    setDays(window.days);
-    setCoverage(window.coverage);
-    setSelectedDateKey((current) => {
-      if (window.days.some((item) => item.dateKey === current)) return current;
-      if (window.days.some((item) => item.dateKey === todayDateKey)) return todayDateKey;
-      return window.days[0]?.dateKey ?? todayDateKey;
-    });
-    setUpdates(recent);
-    setError("");
+    setLoading(true); setError("");
+    const planRead = getHealthPlanWindow(7).then(window => {
+      setDays(window.days); setCoverage(window.coverage);
+      setSelectedDateKey(current => window.days.some(item => item.dateKey === current) ? current : window.days.some(item => item.dateKey === todayDateKey) ? todayDateKey : window.days[0]?.dateKey ?? todayDateKey);
+    }).finally(() => setLoading(false));
+    const updatesRead = getHealthOwnerUpdates(domain, 5).then(setUpdates);
+    // Navigation is read-only; the existing hourly/daily planner fills gaps.
+    const outcomes = await Promise.allSettled([planRead, updatesRead]);
+    const failure = outcomes.find(result => result.status === "rejected");
+    if (failure?.status === "rejected") throw failure.reason;
   }, [domain, todayDateKey]);
 
   useEffect(() => {
@@ -128,6 +126,11 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
 
   return <div className="space-y-5">
     <section className="rounded-[24px] border border-[#C6FF32]/20 bg-[#C6FF32]/[0.035] p-5 sm:p-6"><div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-xs font-black uppercase tracking-[0.16em] text-[#C6FF32]">Autonomous Health · Rolling 7 days</p><h2 className="mt-2 text-2xl font-black">{title} plan</h2><p className="mt-2 max-w-3xl text-sm leading-6 text-white/45">{description} This page carries the full seven-day plan; completion for all Health modules is centralized in Health → Today.</p></div><button onClick={() => { setBusy("reload"); load().catch((value) => setError(value instanceof Error ? value.message : "Unable to refresh.")).finally(() => setBusy("")); }} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-white/[0.06] px-3 text-xs font-black text-white/60"><RefreshCw className={`h-4 w-4 ${busy === "reload" ? "animate-spin" : ""}`} />Refresh</button></div></section>
+    {domain === "gym" ? <HealthGymGoal /> : null}
+    <DomainPhotoEvidence key={`photo:${domain}`} domain={domain} />
+    <DomainProducts key={`products:${domain}`} domain={domain} />
+    {["skincare", "haircare", "intimate_care"].includes(domain) ? <section className="rounded-[20px] border border-white/10 p-4 text-sm text-white/60">Use only suitable confirmed products. [BUY] and [REVIEW] are pending decisions, not instructions to use a new product. Report irritation or a product change in Products or Tell HSAKAA what changed.</section> : null}
+    {domain === "diet" ? <section className="rounded-[20px] border border-white/10 p-4 text-sm text-white/60">Nutrition uses your saved goals, dietary constraints and available report evidence. <Link href="/admin/health/plan" className="font-bold text-[#C6FF32]">Upload existing medical reports (Photos / reports tab)</Link> or <Link href="/admin/health/attention" className="font-bold text-[#C6FF32]">check what is missing</Link>. No new lab tests are required by this prompt.</section> : null}
     {error ? <div className="rounded-[18px] border border-red-400/20 bg-red-400/10 p-4 text-sm text-red-200">{error}</div> : null}
 
     <section className="rounded-[24px] border border-white/10 bg-white/[0.025] p-5 sm:p-6">
@@ -143,7 +146,8 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
           return <button key={item.dateKey} type="button" onClick={() => setSelectedDateKey(item.dateKey)} className={`min-h-[108px] rounded-[16px] border p-3 text-left transition ${active ? "border-[#C6FF32]/40 bg-[#C6FF32]/[0.08]" : "border-white/10 bg-black/20 hover:border-white/20"}`}><div className="flex items-center justify-between gap-2"><span className={`text-[11px] font-black uppercase tracking-[0.12em] ${active ? "text-[#C6FF32]" : "text-white/35"}`}>{label.weekday}</span>{isToday ? <span className="rounded-md bg-[#C6FF32] px-1.5 py-0.5 text-[9px] font-black uppercase text-black">Today</span> : null}</div><p className="mt-1 text-sm font-black text-white/80">{label.date}</p><p className="mt-2 line-clamp-2 text-[11px] leading-4 text-white/35">{item.focus}</p></button>;
         })}
       </div>
-      {!days.length ? <p className="mt-4 rounded-[16px] border border-dashed border-white/10 p-5 text-sm text-white/35">No Health plan yet. Complete AI Plan onboarding first.</p> : null}
+      {coverage && !coverage.isCovered ? <p className="mt-3 text-sm text-white/50">Showing available days now. Missing days are filled by the automatic planner; <Link href="/admin/health/plan" className="font-bold text-[#C6FF32]">open AI Plan</Link> to generate them manually.</p> : null}
+      {!days.length ? <p className="mt-4 rounded-[16px] border border-dashed border-white/10 p-5 text-sm text-white/35">{loading ? "Loading saved Health plan…" : "No saved Health plan yet. Check AI Plan readiness or use the scheduled planner."}</p> : null}
     </section>
 
     {day ? <section className="rounded-[24px] border border-white/10 bg-white/[0.025] p-5 sm:p-6"><div className="mb-5"><p className="text-xs font-black uppercase tracking-[0.14em] text-white/30">AI plan · {day.dateKey}{day.dateKey === todayDateKey ? " · Today" : ""}</p><h3 className="mt-2 text-xl font-black">{day.focus}</h3><p className="mt-2 text-sm leading-6 text-white/45">{day.rationale}</p></div><PlanDetail day={day} domain={domain} /></section> : null}

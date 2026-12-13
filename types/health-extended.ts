@@ -126,7 +126,14 @@ export type PersonalProduct = {
   name: string;
   brand?: string;
   category: ProductCategory;
+  variant?: string;
   subCategory?: string;
+  ingredients?: string[];
+  purposes?: string[];
+  usageInstructions?: string[];
+  benefitsObserved?: string[];
+  sideEffectsObserved?: string[];
+  effectivenessScore?: number;
   productType: ProductType;
   status: ProductStatus;
   repurchaseStatus?: "undecided" | "repurchase" | "do_not_repurchase" | "find_alternative";
@@ -150,6 +157,14 @@ export type ProductPayload = {
   name: string;
   brand?: string;
   category: ProductCategory;
+  variant?: string;
+  subCategory?: string;
+  ingredients?: string[];
+  purposes?: string[];
+  usageInstructions?: string[];
+  benefitsObserved?: string[];
+  sideEffectsObserved?: string[];
+  effectivenessScore?: number;
   productType?: ProductType;
   status?: ProductStatus;
   usage?: {

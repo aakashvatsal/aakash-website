@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -290,6 +292,7 @@ export function HealthAttentionWorkspace() {
 }
 
 function AttentionCard({ item, busy, onAct }: { item: HealthProactiveAttentionItem; busy: string; onAct: (id: string, action: "resolve" | "dismiss") => void }) {
+  const path = typeof item.evidence?.path === "string" && ["/admin/health/plan", "/admin/health/gym", "/admin/health/products"].includes(item.evidence.path) ? item.evidence.path : null;
   return (
     <article className={`rounded-[18px] border p-4 ${priorityClass(item.priority)}`}>
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -303,7 +306,8 @@ function AttentionCard({ item, busy, onAct }: { item: HealthProactiveAttentionIt
           <p className="mt-3 text-xs leading-5 text-white/35"><span className="font-black text-white/55">Next:</span> {item.action}</p>
         </div>
         {item.status === "open" ? (
-          <div className="flex shrink-0 gap-2">
+          <div className="flex shrink-0 flex-wrap gap-2">
+            {path ? <Link href={path === "/admin/health/plan" && /(?:_photo:|existing_reports|report_refresh:)/.test(item.sourceKey || "") ? "/admin/health/plan#photos" : path} className="inline-flex min-h-9 items-center rounded-xl bg-white/10 px-3 text-xs font-black text-[#C6FF32]">Provide information / review</Link> : null}
             <button type="button" disabled={!!busy} onClick={() => onAct(item._id, "resolve")} className="inline-flex min-h-9 items-center gap-2 rounded-xl bg-[#C6FF32] px-3 text-xs font-black text-[#030608] disabled:opacity-50">
               {busy === `resolve:${item._id}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Resolve
             </button>

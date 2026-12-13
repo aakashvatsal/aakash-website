@@ -1175,6 +1175,12 @@ export function HealthPlannerWorkspace() {
   const [setup, setSetup] = useState<HealthPlannerSetup | null>(null);
   const [windowData, setWindowData] = useState<HealthPlanWindow | null>(null);
   const [section, setSection] = useState<Section>("baseline");
+  useEffect(() => {
+    const openRequestedSection = () => { if (window.location.hash === "#photos") setSection("photos"); };
+    openRequestedSection();
+    window.addEventListener("hashchange", openRequestedSection);
+    return () => window.removeEventListener("hashchange", openRequestedSection);
+  }, []);
   const [form, setForm] = useState<BaselineForm>(emptyBaseline);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);

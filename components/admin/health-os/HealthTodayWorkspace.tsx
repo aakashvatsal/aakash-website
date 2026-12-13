@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { HealthGymGoal } from "./HealthGymGoal";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -21,6 +23,7 @@ import {
   getHealthIntelligence,
   getHealthMorningBrief,
   getHealthPlanWindow,
+  regenerateHealthPlanDay,
   saveHealthExecutionFeedback,
   syncRecentWhoopHealth,
   updateHealthRoutineTask,
@@ -90,7 +93,13 @@ export function HealthTodayWorkspace() {
   const [intelligence, setIntelligence] = useState<HealthIntelligence | null>(null);
   const [brief, setBrief] = useState<HealthMorningBrief | null>(null);
   const [busy, setBusy] = useState("");
+  const [planLoading, setPlanLoading] = useState(true);
+  const [progressLoading, setProgressLoading] = useState(true);
+  const [briefLoading, setBriefLoading] = useState(true);
+  const [sectionErrors, setSectionErrors] = useState<Record<string, string>>({});
+  const executionRevision = useRef(0);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [smokingStatus, setSmokingStatus] = useState<HealthSubstanceUseStatus>("untracked");
   const [smokingQuantity, setSmokingQuantity] = useState("");
   const [smokingType, setSmokingType] = useState("");
@@ -105,38 +114,74 @@ export function HealthTodayWorkspace() {
 
   const load = useCallback(async () => {
     const requestId = ++loadSequence.current;
-    let window = await getHealthPlanWindow(7);
-    if (!window.days.some((item) => item.dateKey === dateKey)) {
-      window = await ensureHealthPlan(false, 7).catch(() => window);
-    }
-    const [execution, insight, morningBrief] = await Promise.all([
-      getHealthDailyProgress(dateKey).catch(() => null),
-      getHealthIntelligence(30).catch(() => null),
-      getHealthMorningBrief().catch(() => null),
-    ]);
-    if (requestId !== loadSequence.current || activeDate.current !== dateKey || todayInIndia() !== dateKey) return;
-    const exactDay = window.days.find((item) => item.dateKey === dateKey) ?? null;
-    setDay(exactDay);
-    setProgress(execution);
-    setIntelligence(insight);
-    setBrief(morningBrief);
-    setError(exactDay ? "" : "Today’s plan is not available yet. Retrying automatically.");
-    if (execution) {
+    const revision = executionRevision.current;
+    const current = () => requestId === loadSequence.current && activeDate.current === dateKey && todayInIndia() === dateKey;
+    const fail = (key: string, value: unknown) => {
+      if (current()) setSectionErrors(previous => ({ ...previous, [key]: value instanceof Error ? value.message : "Unable to load this section." }));
+    };
+    setSectionErrors({});
+    setPlanLoading(true); setProgressLoading(true); setBriefLoading(true);
+    const applyProgress = (execution: HealthDailyProgress) => {
+      if (!current() || executionRevision.current !== revision) return;
+      setProgress(execution);
       setSmokingStatus(execution.feedback.smoking?.status ?? "untracked");
       setSmokingQuantity(execution.feedback.smoking?.quantity?.toString() ?? "");
       setSmokingType(execution.feedback.smoking?.type ?? "");
       setAlcoholStatus(execution.feedback.alcohol?.status ?? "untracked");
       setAlcoholQuantity(execution.feedback.alcohol?.quantity?.toString() ?? "");
       setAlcoholType(execution.feedback.alcohol?.type ?? "");
-    }
+      setLastRefreshedAt(new Date());
+    };
+    // Start independent reads immediately. A failed or slow section must not
+    // prevent the others from displaying their already available information.
+    const executionRead = getHealthDailyProgress(dateKey)
+      .then(value => { applyProgress(value); return true; }, value => { fail("Daily metrics", value); return false; })
+      .finally(() => { if (current()) setProgressLoading(false); });
+    const insightsRead = getHealthIntelligence(30)
+      .then(value => { if (current()) setIntelligence(value); })
+      .catch(value => fail("Health intelligence", value));
+    const briefingRead = getHealthMorningBrief()
+      .then(value => { if (current()) setBrief(value); })
+      .catch(value => fail("Morning briefing", value))
+      .finally(() => { if (current()) setBriefLoading(false); });
+    const planRead = (async () => {
+      try {
+        let planWindow = await getHealthPlanWindow(7);
+        if (!current()) return;
+        let exactDay = planWindow.days.find(item => item.dateKey === dateKey) ?? null;
+        setDay(exactDay);
+        if (!exactDay && planWindow.setup.planReady) {
+          setNotice("Today's routine is not available yet. The planner is preparing it; other health information remains available.");
+          planWindow = await ensureHealthPlan(false, 7);
+          if (!current()) return;
+          exactDay = planWindow.days.find(item => item.dateKey === dateKey) ?? null;
+          setDay(exactDay);
+          if (exactDay) {
+            await executionRead;
+            if (!current()) return;
+            setProgressLoading(true);
+            try {
+              applyProgress(await getHealthDailyProgress(dateKey));
+              if (current()) setSectionErrors(previous => { const next = {...previous}; delete next["Daily metrics"]; return next; });
+            } catch (value) { fail("Daily metrics", value); }
+            finally { if (current()) setProgressLoading(false); }
+            setNotice("");
+          }
+        }
+        if (current()) setError(exactDay ? "" : "Today's plan is not available yet. Check AI Plan for readiness or retry.");
+      } catch (value) { fail("Daily plan", value); }
+      finally { if (current()) setPlanLoading(false); }
+    })();
+    await Promise.all([executionRead, insightsRead, briefingRead, planRead]);
   }, [dateKey]);
 
   const refreshExecutionOnly = useCallback(async () => {
     if (executionRefreshInFlight.current) return;
     executionRefreshInFlight.current = true;
+    const revision = executionRevision.current;
     try {
       const execution = await getHealthDailyProgress(dateKey).catch(() => null);
-      if (execution && activeDate.current === dateKey && todayInIndia() === dateKey) {
+      if (execution && executionRevision.current === revision && activeDate.current === dateKey && todayInIndia() === dateKey) {
         setProgress(execution);
         setSmokingStatus(execution.feedback.smoking?.status ?? "untracked");
         setSmokingQuantity(execution.feedback.smoking?.quantity?.toString() ?? "");
@@ -158,7 +203,6 @@ export function HealthTodayWorkspace() {
       }
 
       await load();
-      setLastRefreshedAt(new Date());
     },
     [load],
   );
@@ -173,7 +217,7 @@ export function HealthTodayWorkspace() {
     let inFlight = false;
     let lastRefreshAt = Date.now();
 
-    const refreshIfVisible = async (force = false) => {
+    const refreshIfVisible = async (force = false, full = false) => {
       if (document.visibilityState !== "visible") return;
 
       const currentDateKey = todayInIndia();
@@ -181,7 +225,8 @@ export function HealthTodayWorkspace() {
         activeDate.current = currentDateKey;
         loadSequence.current++;
         setDay(null); setProgress(null); setIntelligence(null); setBrief(null);
-        setLastRefreshedAt(null);
+        setLastRefreshedAt(null); setNotice("");
+        setPlanLoading(true); setProgressLoading(true); setBriefLoading(true); setSectionErrors({});
         setSmokingStatus("untracked"); setSmokingQuantity(""); setSmokingType("");
         setAlcoholStatus("untracked"); setAlcoholQuantity(""); setAlcoholType("");
         setDateKey(currentDateKey);
@@ -196,7 +241,7 @@ export function HealthTodayWorkspace() {
       lastRefreshAt = now;
       try {
         // Full load when today is absent (e.g. another planner run held the lease).
-        if (!day || day.dateKey !== dateKey) await refreshToday(false);
+        if (full || !day || day.dateKey !== dateKey) await refreshToday(false);
         else await refreshExecutionOnly();
       } catch (value) {
         setError(value instanceof Error ? value.message : "Unable to refresh Health today.");
@@ -211,9 +256,9 @@ export function HealthTodayWorkspace() {
     );
     const midnight = new Date(`${dateKey}T00:00:00+05:30`).getTime() + 86_400_000;
     const midnightId = window.setTimeout(() => void refreshIfVisible(true), Math.max(0, midnight - Date.now()) + 100);
-    const handleFocus = () => void refreshIfVisible(true);
+    const handleFocus = () => void refreshIfVisible(false, true);
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") void refreshIfVisible();
+      if (document.visibilityState === "visible") void refreshIfVisible(false, true);
     };
 
     window.addEventListener("focus", handleFocus);
@@ -228,6 +273,7 @@ export function HealthTodayWorkspace() {
   }, [dateKey, day, refreshExecutionOnly, refreshToday]);
 
   async function changeTask(key: string, status: HealthRoutineTaskStatus) {
+    executionRevision.current++;
     setBusy(key);
     setError("");
     try {
@@ -243,6 +289,7 @@ export function HealthTodayWorkspace() {
   }
 
   async function saveLifestyle() {
+    executionRevision.current++;
     setBusy("lifestyle");
     setError("");
     try {
@@ -266,6 +313,26 @@ export function HealthTodayWorkspace() {
     }
   }
 
+  const canReplan = Boolean(!planLoading && !progressLoading && day && day.status === "planned" && !day.lockedByOwner && progress && progress.planVersion === day.version && progress.tasks.every(task => task.status === "pending"));
+  async function replanToday() {
+    if (!canReplan || busy || !window.confirm("Rebuild today’s unstarted routine from your saved goals, products, reports and recent data? This uses AI allowance. Future days are updated by the scheduled planner.")) return;
+    executionRevision.current++;
+    setBusy("replan"); setError(""); setNotice("");
+    try {
+      const [latestProgress, latestWindow] = await Promise.all([getHealthDailyProgress(dateKey), getHealthPlanWindow(7)]);
+      const latestDay = latestWindow.days.find(item => item.dateKey === dateKey);
+      if (!latestDay || latestDay.lockedByOwner || latestDay.status !== "planned" || latestProgress.tasks.some(task => task.status !== "pending")) {
+        throw new Error("Today is locked or execution has started. Keep your existing routine; future days adapt automatically.");
+      }
+      await regenerateHealthPlanDay(dateKey);
+      await refreshToday(false);
+      setNotice("Today’s plan was regenerated. Review the updated routine before following it.");
+    } catch (value) {
+      setError(value instanceof Error ? value.message : "Unable to regenerate today’s plan. Refresh to check its current status.");
+    } finally { setBusy(""); }
+  }
+  const requests = brief?.attention ?? [];
+  const gymGoalRequested = requests.some(item => item.sourceType === "adaptive_care" && item.sourceKey === "gym_goal");
   const m = progress?.automaticMetrics;
   const completed = progress?.tasks.filter((task) => task.status === "completed").length ?? 0;
   const taskGroups = groupHealthTasks(progress?.tasks ?? []);
@@ -289,10 +356,12 @@ export function HealthTodayWorkspace() {
               <p className="mt-2 text-xs leading-5 text-white/25">Today’s plan: {day.rationale}</p>
             ) : null}
             <p className="mt-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white/20">
-              Auto-sync on · {lastRefreshedAt ? `last refreshed ${lastRefreshedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "syncing now"}
+              Auto-sync on · {lastRefreshedAt ? `last refreshed ${lastRefreshedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : progressLoading ? "loading saved metrics" : "metrics not yet refreshed"}
             </p>
+            <p className="mt-2 text-xs text-white/50">Routine generated: {day?.generatedAt ? new Date(day.generatedAt).toLocaleString("en-IN", {timeZone:"Asia/Kolkata"}) + " IST" : "Not available"}. Future unlocked days adapt at the next 05:30 IST planner run when your saved information changes.</p>
           </div>
-          <button
+          <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={!!busy}
             onClick={() => {
               setBusy("refresh");
               refreshToday(true)
@@ -304,10 +373,15 @@ export function HealthTodayWorkspace() {
             className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-white/[0.06] px-3 text-xs font-black text-white/60"
           >
             <RefreshCw className={`h-4 w-4 ${busy === "refresh" ? "animate-spin" : ""}`} />
-            Refresh
+            Sync health data
           </button>
+          <button type="button" disabled={!canReplan || !!busy} onClick={() => void replanToday()} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#C6FF32] px-3 text-xs font-black text-black disabled:opacity-40"><Sparkles className="h-4 w-4" />{busy === "replan" ? "Replanning…" : "Update today’s routine"}</button>
+          </div>
         </div>
+        {!canReplan && day ? <p className="mt-3 text-xs text-white/45">Updating today is available only before any tasks are marked done or skipped and while the day is unlocked. Future plans remain adaptive.</p> : null}
       </section>
+      {Object.entries(sectionErrors).length ? <section role="status" className="rounded-xl border border-amber-300/20 p-4 text-sm text-amber-200">{Object.entries(sectionErrors).map(([name, message]) => <p key={name}>{name}: {message}</p>)}<p className="mt-2 text-white/50">Other sections remain available. Any previously shown values may be stale until refreshed.</p></section> : null}
+      {notice ? <p role="status" className="rounded-xl border border-[#C6FF32]/20 p-4 text-sm text-[#C6FF32]">{notice}</p> : null}
 
       {error ? (
         <div className="rounded-[18px] border border-red-400/20 bg-red-400/10 p-4 text-sm text-red-200">
@@ -315,7 +389,35 @@ export function HealthTodayWorkspace() {
         </div>
       ) : null}
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-6">
+      {requests.length ? (
+        <section className="rounded-[24px] border border-amber-300/15 bg-amber-300/[0.035] p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3"><AlertTriangle className="h-5 w-5 text-amber-200"/><div><h3 className="text-xl font-black text-amber-50">What HSAKAA needs from you</h3><p className="mt-1 text-sm text-white/45">Answer only what is relevant. Your saved answers guide the next automatic plan update.</p></div></div>
+            <Link href="/admin/health/attention" className="rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-[#C6FF32]">All requests &amp; reminders →</Link>
+          </div>
+          <div className="mt-4 space-y-3">
+            {requests.filter(item => !(gymGoalRequested && item.sourceType === "adaptive_care" && item.sourceKey === "gym_goal")).map((item) => {
+              const path = typeof item.evidence?.path === "string" ? item.evidence.path : "";
+              const source = item.sourceKey || "";
+              const photo = /(?:body|skin|hair)_photo:/.test(source);
+              const report = source === "existing_reports" || source.startsWith("report_refresh:");
+              const href = photo || report ? "/admin/health/plan#photos" : path === "/admin/health/products" ? path : path === "/admin/health/gym" ? path : path === "/admin/health/plan" ? path : item.domain === "reports" ? "/admin/health/reports" : "/admin/health/attention";
+              const label = photo ? "Upload optional photo" : report ? "Upload existing report" : path === "/admin/health/products" ? "Review product inventory" : item.domain === "reports" ? "Review medical reports" : "Review / provide information";
+              return <article key={item._id} className="rounded-[16px] border border-amber-300/10 bg-black/15 p-4">
+                <div className="flex flex-wrap items-center gap-2"><span className="rounded-lg bg-amber-200/10 px-2 py-1 text-[10px] font-black uppercase text-amber-100/60">{item.priority.replaceAll("_", " ")}</span>{item.domain ? <span className="text-[10px] font-black uppercase text-white/25">{item.domain}</span> : null}</div>
+                <p className="mt-2 font-black text-amber-100/85">{item.title}</p><p className="mt-1 text-sm leading-6 text-white/45">{item.message}</p>
+                <p className="mt-2 text-xs leading-5 text-white/60">{item.action}</p>
+                <Link href={href} className="mt-3 inline-flex rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-[#C6FF32]">{label} →</Link>
+              </article>;
+            })}
+            {gymGoalRequested ? <HealthGymGoal onSaved={() => {setNotice("Gym goal saved. Future unlocked days will adapt at the next automatic planner refresh. You can update today’s unstarted routine now if needed."); void refreshToday(false).catch(() => setError("Goal saved. Refresh to update the request list."));}}/> : null}
+          </div>
+        </section>
+      ) : <section className="rounded-xl border border-white/10 p-4 text-sm text-white/60">{briefLoading ? <p role="status" className="mb-2">Loading requests and reminders…</p> : null}<Link href="/admin/health/attention" className="font-bold text-[#C6FF32]">Check requests &amp; reminders →</Link></section>}
+
+      <section aria-busy={progressLoading} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-6">
+        {!progress ? <p role="status" className="col-span-full text-sm text-white/55">{progressLoading ? "Loading saved health metrics…" : "Daily metrics unavailable. See the status above."}</p> : null}
+        {progress ? <>
         <Metric label="Recovery" value={metric(m?.recoveryScore, "%")} sub="automatic" />
         <Metric label="Strain" value={metric(m?.strainScore, "", 1)} sub="automatic" />
         <Metric
@@ -344,6 +446,7 @@ export function HealthTodayWorkspace() {
           sub="automatic"
         />
         <Metric label="Skin temp" value={metric(m?.skinTemperatureCelsius, "°C", 1)} sub="automatic" />
+        </> : progressLoading ? Array.from({length: 12}, (_, index) => <div key={index} aria-hidden="true" className="h-24 rounded-[20px] border border-white/10 bg-white/[0.025] p-4"><div className={`h-2 w-20 rounded bg-white/10 ${progressLoading ? "animate-pulse" : ""}`}/><div className={`mt-4 h-5 w-16 rounded bg-white/10 ${progressLoading ? "animate-pulse" : ""}`}/></div>) : null}
       </section>
 
       <section className="rounded-[24px] border border-white/10 bg-white/[0.025] p-5 sm:p-6">
@@ -374,7 +477,7 @@ export function HealthTodayWorkspace() {
               </div>
             );
           }) : (
-            <p className="col-span-full rounded-[16px] border border-dashed border-white/10 p-4 text-sm text-white/35">No Health tasks are scheduled for today yet.</p>
+            <p className="col-span-full rounded-[16px] border border-dashed border-white/10 p-4 text-sm text-white/35">{progressLoading ? "Loading today’s tasks…" : !progress ? "Task status unavailable." : "No Health tasks are scheduled for today yet."}</p>
           )}
         </div>
       </section>
@@ -391,30 +494,6 @@ export function HealthTodayWorkspace() {
           <div className="mt-4 space-y-2">
             {brief.changedOvernight.map((change) => (
               <div key={change} className="rounded-[16px] border border-white/10 bg-black/20 p-4 text-sm leading-6 text-white/55">{change}</div>
-            ))}
-          </div>
-        </section>
-      ) : null}
-
-      {brief?.attention.length ? (
-        <section className="rounded-[24px] border border-amber-300/15 bg-amber-300/[0.035] p-5 sm:p-6">
-          <div className="flex items-center gap-3">
-            <AlertTriangle className="h-5 w-5 text-amber-200" />
-            <div>
-              <h3 className="text-xl font-black text-amber-50">Attention inbox</h3>
-              <p className="mt-1 text-sm text-white/35">Only the highest-priority open items are shown here. Resolve, dismiss and configure reminders in Health → Attention.</p>
-            </div>
-          </div>
-          <div className="mt-4 space-y-3">
-            {brief.attention.slice(0, 3).map((item) => (
-              <article key={item._id} className="rounded-[16px] border border-amber-300/10 bg-black/15 p-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-lg bg-amber-200/10 px-2 py-1 text-[10px] font-black uppercase text-amber-100/60">{item.priority.replaceAll("_", " ")}</span>
-                  {item.domain ? <span className="text-[10px] font-black uppercase text-white/25">{item.domain}</span> : null}
-                </div>
-                <p className="mt-2 font-black text-amber-100/85">{item.title}</p>
-                <p className="mt-1 text-sm leading-6 text-white/45">{item.message}</p>
-              </article>
             ))}
           </div>
         </section>
@@ -548,7 +627,7 @@ export function HealthTodayWorkspace() {
             })
           ) : (
             <p className="rounded-[16px] border border-dashed border-white/10 p-5 text-sm text-white/35">
-              Tasks appear as soon as the rolling plan exists.
+              {progressLoading ? "Loading today’s checklist…" : !progress ? "Task status unavailable." : "Tasks appear as soon as the rolling plan exists."}
             </p>
           )}
         </div>

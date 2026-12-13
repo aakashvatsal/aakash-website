@@ -31,15 +31,19 @@ export function HealthProgressWorkspace() {
   const [data, setData] = useState<HealthProgressSummary | null>(null);
   const [intelligence, setIntelligence] = useState<HealthIntelligence | null>(null);
   const [busy, setBusy] = useState("");
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
-    const [progress, insight] = await Promise.all([
-      getHealthProgressSummary(30),
-      getHealthIntelligence(30),
-    ]);
-    setData(progress);
-    setIntelligence(insight);
+    setLoading(true); setError("");
+    try {
+      const results = await Promise.allSettled([
+        getHealthProgressSummary(30).then(setData),
+        getHealthIntelligence(30).then(setIntelligence),
+      ]);
+      const failed = results.find(result => result.status === "rejected");
+      if (failed?.status === "rejected") throw failed.reason;
+    } finally { setLoading(false); }
   }, []);
 
   useEffect(() => {
@@ -105,19 +109,20 @@ export function HealthProgressWorkspace() {
         </div>
       </section>
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section aria-busy={loading} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {!data && loading ? <p role="status" className="col-span-full text-sm text-white/55">Loading execution history…</p> : null}
         <Kpi
           label="30-day adherence"
-          value={data ? `${Math.round(data.averages.adherencePercentage)}%` : "—"}
+          value={data ? `${Math.round(data.averages.adherencePercentage)}%` : loading ? "Loading…" : "—"}
         />
         <Kpi
           label="Tracking coverage"
-          value={data ? `${Math.round(data.averages.trackingCoveragePercentage)}%` : "—"}
+          value={data ? `${Math.round(data.averages.trackingCoveragePercentage)}%` : loading ? "Loading…" : "—"}
         />
-        <Kpi label="80%+ days" value={data ? String(data.totals.daysAtOrAbove80) : "—"} />
+        <Kpi label="80%+ days" value={data ? String(data.totals.daysAtOrAbove80) : loading ? "Loading…" : "—"} />
         <Kpi
           label="Current streak"
-          value={data ? `${data.totals.adherenceStreak} days` : "—"}
+          value={data ? `${data.totals.adherenceStreak} days` : loading ? "Loading…" : "—"}
         />
       </section>
 

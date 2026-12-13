@@ -7,8 +7,10 @@ import {
   archiveProduct,
   consumeProduct,
   createProduct,
+  getAllEditableProducts,
   deleteProduct,
   setProductStatus,
+  restoreProduct,
   toggleProductFavourite,
   updateProduct,
 } from "@/lib/api/health-extended";
@@ -21,11 +23,19 @@ import type {
   ProductUnit,
 } from "@/types/health-extended";
 
-type Props = { initialProducts: PersonalProduct[] };
+import { CurrentCareImport } from "./CurrentCareImport";
+type Props = { initialProducts: PersonalProduct[]; scope?: ProductCategory[] };
 
 type FormState = {
   name: string;
   brand: string;
+  variant: string;
+  subCategory: string;
+  ingredients: string;
+  purposes: string;
+  usageInstructions: string;
+  benefitsObserved: string;
+  sideEffectsObserved: string;
   category: ProductCategory;
   productType: ProductType;
   status: ProductStatus;
@@ -45,26 +55,34 @@ const units: ProductUnit[] = ["ml","litre","gram","kg","tablet","capsule","scoop
 
 function label(value: string) { return value.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase()); }
 function num(value: string) { if (!value.trim()) return undefined; const parsed = Number(value); return Number.isFinite(parsed) ? parsed : undefined; }
-function emptyForm(): FormState { return { name:"", brand:"", category:"other", productType:"consumable", status:"available", initialQuantity:"", remainingQuantity:"", unit:"unit", expiresAt:"", tags:"", notes:"" }; }
+function emptyForm(category: ProductCategory = "other"): FormState { return { name:"", brand:"", variant:"", subCategory:"", ingredients:"", purposes:"", usageInstructions:"", benefitsObserved:"", sideEffectsObserved:"", category, productType:"consumable", status:"available", initialQuantity:"", remainingQuantity:"", unit:"unit", expiresAt:"", tags:"", notes:"" }; }
 
-export function ProductsManager({ initialProducts }: Props) {
+export function ProductsManager({ initialProducts, scope }: Props) {
   const [products, setProducts] = useState(initialProducts);
-  const [form, setForm] = useState<FormState>(emptyForm);
+  const [form, setForm] = useState<FormState>(() => emptyForm(scope?.[0]));
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const active = useMemo(() => products.filter((p) => !["finished","discontinued","expired","lost","damaged"].includes(p.status)).length, [products]);
-  const low = useMemo(() => products.filter((p) => p.status === "low").length, [products]);
-  const favourites = useMemo(() => products.filter((p) => p.isFavourite).length, [products]);
+  const visible = useMemo(() => products.filter(p=>!scope || (!p.isArchived && scope.includes(p.category))), [products,scope]);
+  const active = useMemo(() => visible.filter((p) => !["finished","discontinued","expired","lost","damaged"].includes(p.status)).length, [visible]);
+  const low = useMemo(() => visible.filter((p) => p.status === "low").length, [visible]);
+  const favourites = useMemo(() => visible.filter((p) => p.isFavourite).length, [visible]);
 
-  function reset() { setForm(emptyForm()); setEditingId(null); setShowForm(false); }
+  function reset() { setForm(emptyForm(scope?.[0])); setEditingId(null); setShowForm(false); }
   function edit(product: PersonalProduct) {
     setEditingId(product._id);
     setForm({
       name: product.name,
       brand: product.brand ?? "",
+      variant: product.variant ?? "",
+      subCategory: product.subCategory ?? "",
+      ingredients: (product.ingredients ?? []).join("\n"),
+      purposes: (product.purposes ?? []).join("\n"),
+      usageInstructions: (product.usageInstructions ?? []).join("\n"),
+      benefitsObserved: (product.benefitsObserved ?? []).join("\n"),
+      sideEffectsObserved: (product.sideEffectsObserved ?? []).join("\n"),
       category: product.category,
       productType: product.productType,
       status: product.status,
@@ -84,9 +102,17 @@ export function ProductsManager({ initialProducts }: Props) {
     try {
       const initialQuantity = num(form.initialQuantity);
       const remainingQuantity = num(form.remainingQuantity);
+      const lines = (value: string) => value.split(/\n/).map(v=>v.trim()).filter(Boolean);
       const payload: ProductPayload = {
         name: form.name.trim(),
-        ...(form.brand.trim() ? { brand: form.brand.trim() } : {}),
+        brand: form.brand.trim(),
+        variant: form.variant.trim(),
+        subCategory: form.subCategory.trim(),
+        ingredients: lines(form.ingredients),
+        purposes: lines(form.purposes),
+        usageInstructions: lines(form.usageInstructions),
+        benefitsObserved: lines(form.benefitsObserved),
+        sideEffectsObserved: lines(form.sideEffectsObserved),
         category: form.category,
         productType: form.productType,
         status: form.status,
@@ -97,7 +123,7 @@ export function ProductsManager({ initialProducts }: Props) {
         },
         ...(form.expiresAt ? { expiresAt: new Date(`${form.expiresAt}T12:00:00+05:30`).toISOString() } : {}),
         tags: form.tags.split(",").map((v) => v.trim()).filter(Boolean),
-        ...(form.notes.trim() ? { notes: form.notes.trim() } : {}),
+        notes: form.notes.trim(),
       };
       const saved = editingId ? await updateProduct(editingId, payload) : await createProduct(payload);
       setProducts((current) => current.some((p) => p._id === saved._id) ? current.map((p) => p._id === saved._id ? saved : p) : [saved, ...current]);
@@ -122,20 +148,24 @@ export function ProductsManager({ initialProducts }: Props) {
   }
 
   return <div className="space-y-6">
-    <div className="grid gap-4 md:grid-cols-3">
-      <AdminStatCard label="Tracked" value={products.length} description="Products in Personal OS." icon={Boxes} />
+    {!scope ? <CurrentCareImport products={products} onSaved={async () => setProducts(await getAllEditableProducts())} /> : null}
+    {!scope ? <div className="grid gap-4 md:grid-cols-3">
+      <AdminStatCard label="Tracked" value={visible.length} description="Products in Personal OS." icon={Boxes} />
       <AdminStatCard label="Active" value={active} description="Available, ordered, in-use or wanted." icon={PackageCheck} />
       <AdminStatCard label="Low / favourites" value={`${low} / ${favourites}`} description="Restock and preferred products." icon={Heart} />
-    </div>
+    </div> : null}
     {error ? <div className="rounded-[18px] border border-red-400/20 bg-red-400/10 p-4 text-sm text-red-200">{error}</div> : null}
     <section className="rounded-[24px] border border-white/10 bg-white/[0.025] p-5 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-4"><div><h2 className="text-lg font-black">Product inventory</h2><p className="mt-1 text-sm text-white/40">Track what you use, what is low, and what needs replacing.</p></div><button type="button" onClick={() => { reset(); setShowForm(true); }} className="inline-flex min-h-11 items-center gap-2 rounded-[14px] bg-[#C6FF32] px-4 text-sm font-black text-[#030608]"><Plus className="h-4 w-4"/> Add product</button></div>
+      <div className="flex flex-wrap items-center justify-between gap-4"><div><h2 className="text-lg font-black">Product inventory</h2><p className="mt-1 text-sm text-white/40">Edit your actual products, concentrations, labels and tolerance. Saved changes inform the next automatic plan refresh.</p></div><button type="button" onClick={() => { reset(); setShowForm(true); }} className="inline-flex min-h-11 items-center gap-2 rounded-[14px] bg-[#C6FF32] px-4 text-sm font-black text-[#030608]"><Plus className="h-4 w-4"/> Add product</button></div>
       {showForm ? <div className="mt-5 rounded-[20px] border border-[#C6FF32]/15 p-4">
         <div className="flex items-center justify-between"><h3 className="font-black">{editingId ? "Edit product" : "Add product"}</h3><button onClick={reset} className="grid h-9 w-9 place-items-center rounded-xl border border-white/10"><X className="h-4 w-4"/></button></div>
         <div className="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
           <input className={inputClass} placeholder="Name" value={form.name} onChange={(e)=>setForm(c=>({...c,name:e.target.value}))}/>
           <input className={inputClass} placeholder="Brand" value={form.brand} onChange={(e)=>setForm(c=>({...c,brand:e.target.value}))}/>
-          <select className={inputClass} value={form.category} onChange={(e)=>setForm(c=>({...c,category:e.target.value as ProductCategory}))}>{categories.map(v=><option key={v} value={v}>{label(v)}</option>)}</select>
+          <input className={inputClass} placeholder="Variant / concentration (e.g. 0.3%)" value={form.variant} onChange={(e)=>setForm(c=>({...c,variant:e.target.value}))}/>
+          <input className={inputClass} placeholder="Role (e.g. face cleanser)" value={form.subCategory} onChange={(e)=>setForm(c=>({...c,subCategory:e.target.value}))}/>
+          {([['ingredients','Label ingredients / active strengths (one per line)'],['purposes','Goals / intended purposes'],['usageInstructions','Label or clinician instructions'],['benefitsObserved','Benefits you noticed'],['sideEffectsObserved','Irritation or other side effects']] as const).map(([field,title])=><label key={field} className="text-xs text-white/60 lg:col-span-2">{title}<textarea className={`${inputClass} mt-1 py-2`} rows={2} value={form[field]} onChange={e=>setForm(c=>({...c,[field]:e.target.value}))}/></label>)}
+          <select className={inputClass} value={form.category} onChange={(e)=>setForm(c=>({...c,category:e.target.value as ProductCategory}))}>{(scope ?? categories).map(v=><option key={v} value={v}>{label(v)}</option>)}</select>
           <select className={inputClass} value={form.productType} onChange={(e)=>setForm(c=>({...c,productType:e.target.value as ProductType}))}>{types.map(v=><option key={v} value={v}>{label(v)}</option>)}</select>
           <select className={inputClass} value={form.status} onChange={(e)=>setForm(c=>({...c,status:e.target.value as ProductStatus}))}>{statuses.map(v=><option key={v} value={v}>{label(v)}</option>)}</select>
           <input className={inputClass} type="number" min="0" placeholder="Initial quantity" value={form.initialQuantity} onChange={(e)=>setForm(c=>({...c,initialQuantity:e.target.value}))}/>
@@ -148,18 +178,21 @@ export function ProductsManager({ initialProducts }: Props) {
         <div className="mt-4 flex gap-2"><button onClick={save} disabled={busy || !form.name.trim()} className="min-h-11 rounded-[14px] bg-[#C6FF32] px-5 text-sm font-black text-[#030608] disabled:opacity-50">{editingId ? "Save" : "Create"}</button><button onClick={reset} className="min-h-11 rounded-[14px] border border-white/10 px-5 text-sm font-bold text-white/55">Cancel</button></div>
       </div> : null}
       <div className="mt-5 grid gap-3 lg:grid-cols-2">
-        {products.map((product) => <article key={product._id} className="rounded-[18px] border border-white/10 bg-black/20 p-4">
-          <div className="flex items-start justify-between gap-3"><div><p className="font-black">{product.name}</p><p className="mt-1 text-xs uppercase tracking-[0.14em] text-white/35">{product.brand ? `${product.brand} · `:""}{label(product.category)} · {label(product.status)}</p></div><button onClick={()=>edit(product)} className="rounded-xl border border-white/10 px-3 py-2 text-xs font-bold text-white/55">Edit</button></div>
-          <div className="mt-3 flex flex-wrap gap-2 text-xs text-white/45"><span>{Math.round(product.usage?.remainingPercentage ?? 0)}% left</span>{product.expiresAt ? <span>· Expires {product.expiresAt.slice(0,10)}</span>:null}</div>
+        {visible.map((product) => <article key={product._id} className="rounded-[18px] border border-white/10 bg-black/20 p-4">
+          <div className="flex items-start justify-between gap-3"><div><p className="font-black">{product.name}</p><p className="mt-1 text-xs uppercase tracking-[0.14em] text-white/35">{product.brand ? `${product.brand} · `:""}{label(product.category)} · {label(product.status)}{product.isArchived ? " · Archived" : ""}</p></div><button onClick={()=>edit(product)} className="rounded-xl border border-white/10 px-3 py-2 text-xs font-bold text-white/55">Edit</button></div>
+          <div className="mt-3 flex flex-wrap gap-2 text-xs text-white/45"><span>{product.usage?.initialQuantity ? `${Math.round(product.usage?.remainingPercentage ?? 0)}% left` : "Stock not measured"}</span>{product.expiresAt ? <span>· Expires {product.expiresAt.slice(0,10)}</span>:null}</div>
+          {product.variant || product.subCategory ? <p className="mt-2 text-xs text-white/55">{[product.variant,product.subCategory].filter(Boolean).join(" · ")}</p> : null}
+          {product.ingredients?.length ? <p className="mt-2 text-xs text-white/55">Label: {product.ingredients.join(" · ")}</p> : <p className="mt-2 text-xs text-amber-200">Exact label not recorded</p>}
+          {product.sideEffectsObserved?.length ? <p className="mt-2 text-xs text-amber-200">Review: {product.sideEffectsObserved.join(" · ")}</p> : null}
           <div className="mt-4 flex flex-wrap gap-2">
             <button disabled={busy} onClick={()=>mutate(product._id,()=>toggleProductFavourite(product._id))} className="rounded-xl border border-white/10 px-3 py-2 text-xs font-bold text-white/55">{product.isFavourite ? "Unfavourite" : "Favourite"}</button>
-            {product.productType === "consumable" ? <button disabled={busy} onClick={()=>mutate(product._id,()=>consumeProduct(product._id,1))} className="rounded-xl border border-[#C6FF32]/20 px-3 py-2 text-xs font-bold text-[#C6FF32]">Use 1</button>:null}
+            {product.productType === "consumable" && (product.usage?.initialQuantity ?? 0)>0 ? <button disabled={busy} onClick={()=>mutate(product._id,()=>consumeProduct(product._id,1))} className="rounded-xl border border-[#C6FF32]/20 px-3 py-2 text-xs font-bold text-[#C6FF32]">Use 1</button>:null}
             <select aria-label="Product status" disabled={busy} value={product.status} onChange={(e)=>mutate(product._id,()=>setProductStatus(product._id,e.target.value as ProductStatus))} className="rounded-xl border border-white/10 bg-[#080b0d] px-3 py-2 text-xs font-bold text-white/55">{statuses.map(v=><option key={v} value={v}>{label(v)}</option>)}</select>
-            <button disabled={busy} onClick={()=>mutate(product._id,()=>archiveProduct(product._id))} className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 text-white/45"><Archive className="h-4 w-4"/></button>
+            <button disabled={busy} aria-label={product.isArchived?"Restore product":"Archive product"} title={product.isArchived?"Restore product":"Archive product"} onClick={()=>mutate(product._id,()=>product.isArchived?restoreProduct(product._id):archiveProduct(product._id))} className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 text-white/45">{product.isArchived ? "↻" : <Archive className="h-4 w-4"/>}</button>
             <button disabled={busy} onClick={()=>remove(product._id)} className="grid h-9 w-9 place-items-center rounded-xl border border-red-400/20 text-red-300"><Trash2 className="h-4 w-4"/></button>
           </div>
         </article>)}
-        {!products.length ? <div className="rounded-[18px] border border-dashed border-white/10 p-6 text-sm text-white/35">No products tracked yet.</div>:null}
+        {!visible.length ? <div className="rounded-[18px] border border-dashed border-white/10 p-6 text-sm text-white/35">No products tracked yet.</div>:null}
       </div>
     </section>
   </div>;

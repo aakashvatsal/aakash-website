@@ -115,6 +115,16 @@ export async function getProducts(): Promise<ProductListResponse> {
   );
 }
 
+// Browser-side inventory reads go through the same authenticated admin proxy as edits.
+export async function getAllEditableProducts(): Promise<PersonalProduct[]> {
+  const products: PersonalProduct[] = [];
+  for (let page = 1; ; page++) {
+    const result = await readResponse<ProductListResponse>(await adminFetch(`/products?limit=100&page=${page}`, { cache: "no-store" }), "Unable to load inventory.");
+    products.push(...result.data);
+    if (page >= result.pagination.totalPages) return products;
+  }
+}
+
 export async function createProduct(payload: ProductPayload): Promise<PersonalProduct> {
   return readResponse(
     await adminFetch("/products", { method: "POST", body: JSON.stringify(payload) }),
@@ -161,6 +171,10 @@ export async function archiveProduct(productId: string): Promise<PersonalProduct
     await adminFetch(`/products/${encodeURIComponent(productId)}/archive`, { method: "PATCH" }),
     "Unable to archive product.",
   );
+}
+
+export async function restoreProduct(productId: string): Promise<PersonalProduct> {
+  return readResponse(await adminFetch(`/products/${encodeURIComponent(productId)}/restore`, { method: "PATCH" }), "Unable to restore product.");
 }
 
 export async function deleteProduct(productId: string): Promise<void> {
