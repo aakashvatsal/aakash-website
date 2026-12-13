@@ -8,280 +8,18 @@ import {
 import { useState } from "react";
 
 import {
-  Activity,
-  Bot,
-  BellRing,
-  BarChart3,
-  BookOpen,
-  Brain,
-  Building2,
-  CalendarDays,
   ChevronDown,
   ChevronRight,
-  Clock3,
-  CheckSquare2,
-  Clapperboard,
   ExternalLink,
-  FlaskConical,
-  HeartPulse,
-  HandCoins,
-  Pill,
-  Utensils,
-  LayoutDashboard,
   Loader2,
-  MessageCircle,
-  Music2,
-  Network,
-  Search,
-  ShieldCheck,
   LogOut,
-  Newspaper,
-  Radio,
-  Settings,
-  TrendingUp,
-  UserRound,
 } from "lucide-react";
 
 import {
   logoutAdmin,
 } from "@/lib/api/admin-auth";
 
-type NavigationItem = {
-  title: string;
-  href?: string;
-  icon?: React.ComponentType<{
-    className?: string;
-  }>;
-  children?: NavigationItem[];
-};
-
-const navigation: NavigationItem[] = [
-  {
-    title: "Dashboard",
-    href: "/admin",
-    icon: LayoutDashboard,
-  },
-  {
-    title: "Companies",
-    href: "/admin/companies",
-    icon: Building2,
-  },
-  {
-    title: "Journal",
-    href: "/admin/journal",
-    icon: Newspaper,
-  },
-  {
-    title: "Library",
-    href: "/admin/library",
-    icon: BookOpen,
-  },
-  {
-    title: "Health",
-    icon: HeartPulse,
-    children: [
-      {
-        title: "Today",
-        href: "/admin/health",
-        icon: HeartPulse,
-      },
-      {
-        title: "AI Plan",
-        href: "/admin/health/plan",
-        icon: Bot,
-      },
-      {
-        title: "Gym",
-        href: "/admin/health/gym",
-        icon: Activity,
-      },
-      {
-        title: "Progress",
-        href: "/admin/health/progress",
-        icon: TrendingUp,
-      },
-      {
-        title: "Attention",
-        href: "/admin/health/attention",
-        icon: BellRing,
-      },
-      {
-        title: "Diet",
-        href: "/admin/health/diet",
-        icon: Utensils,
-      },
-      {
-        title: "Supplements",
-        href: "/admin/health/supplements",
-        icon: Pill,
-      },
-      {
-        title: "Meditation",
-        href: "/admin/health/meditation",
-        icon: Brain,
-      },
-      {
-        title: "Skincare",
-        href: "/admin/health/skincare",
-        icon: HeartPulse,
-      },
-      {
-        title: "Haircare",
-        href: "/admin/health/haircare",
-        icon: Activity,
-      },
-      {
-        title: "Intimate Care",
-        href: "/admin/health/intimate-care",
-        icon: HeartPulse,
-      },
-      {
-        title: "Products",
-        href: "/admin/health/products",
-        icon: BookOpen,
-      },
-      {
-        title: "Reports",
-        href: "/admin/health/reports",
-        icon: Activity,
-      },
-    ],
-  },
-  { title: "Wealth Studio", href: "/admin/wealth", icon: TrendingUp },
-  {
-    title: "Media Studio",
-    href: "/admin/media",
-    icon: Radio,
-  },
-  {
-    title: "Hobbies",
-    href: "/admin/hobbies",
-    icon: Music2,
-  },
-  {
-    title: "Now",
-    href: "/admin/now",
-    icon: Clock3,
-  },
-  {
-    title: "Tasks",
-    href: "/admin/tasks",
-    icon: CheckSquare2,
-  },
-  {
-    title: "Reminders",
-    href: "/admin/reminders",
-    icon: BellRing,
-  },
-  {
-    title: "Brain Dump",
-    href: "/admin/brain-dump",
-    icon: Brain,
-  },
-  {
-    title: "Fund",
-    href: "/admin/fund",
-    icon: HandCoins,
-  },
-  {
-    title: "HSAKAA",
-    icon: Bot,
-    children: [
-      {
-        title: "Overview",
-        href: "/admin/hsakaa",
-        icon: LayoutDashboard,
-      },
-      {
-        title: "Private Chat",
-        href: "/admin/hsakaa/chat",
-        icon: Bot,
-      },
-      {
-        title: "People",
-        href: "/admin/hsakaa/people",
-        icon: UserRound,
-      },
-      {
-        title: "Memory",
-        href: "/admin/hsakaa/memory",
-        icon: Brain,
-      },
-      {
-        title: "Knowledge Graph",
-        href: "/admin/hsakaa/graph",
-        icon: Network,
-      },
-      {
-        title: "Universal Search",
-        href: "/admin/hsakaa/search",
-        icon: Search,
-      },
-      {
-        title: "Context Engine",
-        href: "/admin/hsakaa/context",
-        icon: Brain,
-      },
-      {
-        title: "Proactive OS",
-        href: "/admin/hsakaa/proactive",
-        icon: BellRing,
-      },
-      {
-        title: "Operations",
-        href: "/admin/hsakaa/operations",
-        icon: Activity,
-      },
-      {
-        title: "Release Readiness",
-        href: "/admin/hsakaa/release-readiness",
-        icon: ShieldCheck,
-      },
-      {
-        title: "Intelligence",
-        href: "/admin/hsakaa/intelligence",
-        icon: Activity,
-      },
-      {
-        title: "Playground",
-        href: "/admin/hsakaa/playground",
-        icon: FlaskConical,
-      },
-    ],
-  },
-  {
-    title: "Settings",
-    href: "/admin/settings",
-    icon: Settings,
-  },
-];
-
-function isRouteActive(
-  pathname: string,
-  href?: string,
-) {
-  if (!href) {
-    return false;
-  }
-
-  if (href === "/admin") {
-    return pathname === "/admin";
-  }
-
-  /*
-   * Overview should only match exactly.
-   * Otherwise HSAKAA child routes would
-   * also highlight Overview.
-   */
-  if (href === "/admin/hsakaa" || href === "/admin/health") {
-    return pathname === href;
-  }
-
-  return (
-    pathname === href ||
-    pathname.startsWith(`${href}/`)
-  );
-}
+import { navigation, isRouteActive } from "./admin-navigation";
 
 export function AdminSidebar() {
   const pathname = usePathname();
@@ -290,14 +28,7 @@ export function AdminSidebar() {
   const [
     openSections,
     setOpenSections,
-  ] = useState<Record<string, boolean>>({
-    Health: pathname.startsWith(
-      "/admin/health",
-    ),
-    HSAKAA: pathname.startsWith(
-      "/admin/hsakaa",
-    ),
-  });
+  ] = useState<Record<string, boolean>>({});
 
   const [
     isLoggingOut,
@@ -311,10 +42,11 @@ export function AdminSidebar() {
 
   function toggleSection(
     title: string,
+    sectionActive: boolean,
   ) {
     setOpenSections((current) => ({
       ...current,
-      [title]: !current[title],
+      [title]: !(current[title] ?? sectionActive),
     }));
   }
 
@@ -392,9 +124,7 @@ export function AdminSidebar() {
                 <button
                   type="button"
                   onClick={() =>
-                    toggleSection(
-                      item.title,
-                    )
+                    toggleSection(item.title, sectionActive)
                   }
                   aria-expanded={
                     sectionOpen
