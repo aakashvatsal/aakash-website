@@ -28,7 +28,7 @@ import {
 
 import {
   createHealthGoal,
-  ensureHealthPlan,
+  generateMissingHealthDays,
   generateHealthStrategy,
   getHealthPhotoContentUrl,
   getHealthSourceReportContentUrl,
@@ -698,6 +698,8 @@ function DayCard({
   onChanged: () => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
+  const [regenerationError, setRegenerationError] = useState("");
 
   async function patch(payload: Parameters<typeof updateHealthPlanDay>[1]) {
     await updateHealthPlanDay(day.dateKey, payload);
@@ -706,6 +708,7 @@ function DayCard({
 
   return (
     <article className="rounded-[22px] border border-white/10 bg-black/20 p-4 sm:p-5">
+      {regenerationError ? <p role="alert" className="mb-3 text-sm text-red-200">{regenerationError}</p> : null}
       {day.legacyPlanNotice ? (
         <div className="mb-4 rounded-2xl border border-amber-400/20 bg-amber-400/[0.05] p-3 text-xs leading-5 text-amber-100">
           {day.legacyPlanNotice}
@@ -737,15 +740,17 @@ function DayCard({
           </button>
           <button
             type="button"
-            disabled={busy || day.lockedByOwner}
+            disabled={busy || regenerating || day.lockedByOwner || day.status !== "planned"}
             onClick={async () => {
-              await regenerateHealthPlanDay(day.dateKey);
-              await onChanged();
+              setRegenerating(true); setRegenerationError("");
+              try { await regenerateHealthPlanDay(day.dateKey); await onChanged(); }
+              catch (error) { setRegenerationError(error instanceof Error ? error.message : "Unable to regenerate this date."); }
+              finally { setRegenerating(false); }
             }}
             className="inline-flex min-h-9 items-center gap-2 rounded-xl border border-[#C6FF32]/25 px-3 text-xs font-bold text-[#C6FF32] disabled:opacity-40"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Regenerate
+            <RefreshCw className={`h-3.5 w-3.5 ${regenerating ? "animate-spin" : ""}`} />
+            {regenerating ? "Regenerating…" : "Regenerate"}
           </button>
           <button
             type="button"
@@ -956,7 +961,7 @@ function DayCard({
               Today is the source of truth
             </p>
             <p className="mt-2 text-sm leading-6 text-white/50">
-              Follow the diet, performance nutrition, skincare, haircare and body-care steps below. [OWNED] means use what you already have, [BUY] means shortlist/buy before following that step, and [REVIEW] means confirm before changing anything.
+              Follow the diet, performance nutrition, skincare, haircare and body-care steps below. [OWNED] is the exact saved product to use, [DO] is a non-product action. [BUY] and [REVIEW] are pending decisions, not instructions to apply a product.
             </p>
           </section>
 
@@ -3172,7 +3177,7 @@ export function HealthPlannerWorkspace() {
             <div className="flex gap-2">
               <button
                 type="button"
-                disabled={busy || !setup?.readiness.planReady}
+                disabled={busy || !setup?.readiness.planReady || windowData?.coverage.isCovered}
                 onClick={() => {
                   const missing = windowData?.coverage.missingDays ?? 7;
                   if (missing === 0) {
@@ -3180,17 +3185,38 @@ export function HealthPlannerWorkspace() {
                     setError("");
                     return;
                   }
-                  void run(
-                    () => ensureHealthPlan(false, 7),
-                    `Generated ${missing} missing Health day${missing === 1 ? "" : "s"}. Existing days were kept unchanged.`,
-                  );
+                  setBusy(true); setError(""); setNotice("");
+                  void generateMissingHealthDays(setWindowData).then(({ window, generated, active }) => {
+                    setWindowData(window);
+                    setNotice(active ? `Another Health planner run is active. ${window.coverage.plannedDays}/7 days saved; refresh coverage to see its results.` : `${generated} missing Health day(s) saved. ${window.coverage.missingDays} remaining. Existing days were kept unchanged.`);
+                  }).catch((error) => setError(error instanceof Error ? error.message : "Health generation failed."))
+                    .finally(() => setBusy(false));
                 }}
                 className="inline-flex min-h-11 items-center gap-2 rounded-[14px] bg-[#C6FF32] px-4 text-sm font-black text-[#030608] disabled:opacity-40"
               >
-                <Check className="h-4 w-4" />
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
                 {windowData?.coverage.isCovered
                   ? "7-day plan complete"
                   : `Generate ${windowData?.coverage.missingDays ?? 7} missing day${(windowData?.coverage.missingDays ?? 7) === 1 ? "" : "s"}`}
+              </button>
+              <button type="button" disabled={busy || !setup?.readiness.planReady || !windowData?.days.some(day => day.dateKey > windowData.coverage.today && day.status === "planned" && !day.lockedByOwner)}
+                onClick={() => {
+                  const dates = (windowData?.days ?? []).filter(day => day.dateKey > (windowData?.coverage.today ?? "") && day.status === "planned" && !day.lockedByOwner).map(day => day.dateKey);
+                  setBusy(true); setError(""); setNotice("");
+                  void (async () => {
+                    let saved = 0;
+                    try {
+                      for (const date of dates) {
+                        setWindowData(await regenerateHealthPlanDay(date));
+                        saved++;
+                        setNotice(`Rebuilt ${saved}/${dates.length} future days.`);
+                      }
+                    } catch (error) {
+                      setError(`${saved}/${dates.length} future days rebuilt. ${error instanceof Error ? error.message : "Generation failed."}`);
+                    } finally { setBusy(false); }
+                  })();
+                }} className="inline-flex min-h-11 items-center gap-2 rounded-[14px] border border-white/15 px-4 text-sm font-black text-white/75 disabled:opacity-40">
+                <RefreshCw className="h-4 w-4" /> Rebuild future days
               </button>
             </div>
           </div>

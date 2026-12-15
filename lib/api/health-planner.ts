@@ -279,12 +279,40 @@ export function getHealthPlanWindow(aheadDays = 7) {
   );
 }
 
-export function ensureHealthPlan(forceRefresh = false, aheadDays = 7) {
+export function ensureHealthPlan(forceRefresh = false, aheadDays = 7, maxDays?: number) {
   return request<HealthPlanWindow>(
     "/ensure",
-    { method: "POST", body: JSON.stringify({ forceRefresh, aheadDays }) },
+    { method: "POST", body: JSON.stringify({ forceRefresh, aheadDays, maxDays }) },
     "Unable to refresh the rolling Health plan.",
   );
+}
+
+/** One day per request avoids keeping a proxy connection open for the whole week. */
+export async function generateMissingHealthDays(onProgress?: (window: HealthPlanWindow) => void) {
+  let window = await getHealthPlanWindow(7);
+  const initial = new Set(window.coverage.missingDateKeys);
+  onProgress?.(window);
+  if (!window.setup.planReady) throw new Error("Complete the Health baseline and add an active goal first.");
+  for (let attempt = 0; attempt < 14 && window.coverage.missingDays; attempt++) {
+    const previous = window.coverage.missingDays;
+    try {
+      window = await ensureHealthPlan(false, 7, 1);
+    } catch (error) {
+      // The request may have timed out after persistence. Read actual saved coverage.
+      const saved = await getHealthPlanWindow(7).catch(() => null);
+      if (saved) { window = saved; onProgress?.(window); }
+      if (!saved || saved.coverage.missingDays >= previous) throw error;
+      continue;
+    }
+    onProgress?.(window);
+    if (window.generation?.skipped === "another_planner_run_is_active") {
+      // The cron/manual run already owns the lease. Avoid starting duplicate AI calls.
+      return { window, generated: [...initial].filter(key => window.days.some(day => day.dateKey === key)).length, active: true };
+    }
+    if (window.generation?.error) throw new Error(window.generation.error);
+    if (window.coverage.missingDays >= previous) throw new Error("No additional Health day was saved. Check planner readiness or backend logs and retry.");
+  }
+  return { window, generated: [...initial].filter(key => window.days.some(day => day.dateKey === key)).length, active: false };
 }
 
 export function regenerateHealthPlanDay(dateKey: string) {

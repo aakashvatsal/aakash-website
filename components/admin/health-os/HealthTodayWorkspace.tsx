@@ -18,7 +18,6 @@ import {
 import { FullHealthNutritionPlan } from "./FullHealthNutritionPlan";
 
 import {
-  ensureHealthPlan,
   getHealthDailyProgress,
   getHealthIntelligence,
   getHealthMorningBrief,
@@ -146,28 +145,13 @@ export function HealthTodayWorkspace() {
       .finally(() => { if (current()) setBriefLoading(false); });
     const planRead = (async () => {
       try {
-        let planWindow = await getHealthPlanWindow(7);
+        const planWindow = await getHealthPlanWindow(7);
         if (!current()) return;
-        let exactDay = planWindow.days.find(item => item.dateKey === dateKey) ?? null;
+        const exactDay = planWindow.days.find(item => item.dateKey === dateKey) ?? null;
         setDay(exactDay);
         if (!exactDay && planWindow.setup.planReady) {
-          setNotice("Today's routine is not available yet. The planner is preparing it; other health information remains available.");
-          planWindow = await ensureHealthPlan(false, 7);
-          if (!current()) return;
-          exactDay = planWindow.days.find(item => item.dateKey === dateKey) ?? null;
-          setDay(exactDay);
-          if (exactDay) {
-            await executionRead;
-            if (!current()) return;
-            setProgressLoading(true);
-            try {
-              applyProgress(await getHealthDailyProgress(dateKey));
-              if (current()) setSectionErrors(previous => { const next = {...previous}; delete next["Daily metrics"]; return next; });
-            } catch (value) { fail("Daily metrics", value); }
-            finally { if (current()) setProgressLoading(false); }
-            setNotice("");
-          }
-        }
+          setNotice("Today's routine is not saved yet. Automatic coverage repair runs hourly; open AI Plan to generate missing days manually.");
+        } else if (exactDay) setNotice("");
         if (current()) setError(exactDay ? "" : "Today's plan is not available yet. Check AI Plan for readiness or retry.");
       } catch (value) { fail("Daily plan", value); }
       finally { if (current()) setPlanLoading(false); }

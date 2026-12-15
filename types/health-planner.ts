@@ -326,7 +326,7 @@ export type HealthPlanWindow = {
   };
   latestGeneratedAt?: string | null;
   days: HealthPlanDay[];
-  generation?: { generated: number; skipped?: string; reason?: string };
+  generation?: { generated: number; skipped?: string; reason?: string; dateKeys?: string[]; error?: string };
 };
 
 export type HealthBaselinePayload = Omit<HealthBaseline, "_id" | "key" | "onboardingCompletedAt">;
