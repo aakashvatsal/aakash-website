@@ -80,8 +80,8 @@ function BulletPlan({ title, items, empty }: { title: string; items: string[]; e
   const routine = items.filter(item => !/^\[(BUY|REVIEW)\]/i.test(item));
   return <div className="rounded-[18px] border border-white/10 bg-black/20 p-4">
     <p className="text-xs font-black uppercase tracking-[0.14em] text-white/35">{title}</p>
-    {routine.length ? <ol className="mt-3 space-y-2 text-sm leading-6 text-white/75">{routine.map((item, index) => <li key={`${item}-${index}`} className="flex gap-2"><span className="shrink-0 font-bold text-[#C6FF32]">{index + 1}.</span><span>{item.replace(/^\[(OWNED|DO)\]\s*/i, "")}</span></li>)}</ol> : <p className="mt-3 text-sm text-white/35">{pending.length ? "No confirmed action in this slot." : empty}</p>}
-    {pending.length ? <div className="mt-3 border-t border-amber-300/20 pt-3"><p className="text-xs font-bold text-amber-200">Pending decisions — do not apply</p><ul className="mt-2 space-y-2 text-sm text-amber-100/70">{pending.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}</ul></div> : null}
+    {routine.length ? <ol className="mt-3 space-y-2 text-sm leading-6 text-white/75">{routine.map((item, index) => <li key={`${item}-${index}`} className="flex gap-2"><span className="shrink-0 font-bold text-[#C6FF32]">{index + 1}.</span><span>{item.replace(/^\[(OWNED|DO)\]\s*/i, "").replace(/^\s*(?:\*\*)?\d+\.(?:\*\*)?\s*/, "")}</span></li>)}</ol> : <p className="mt-3 text-sm text-white/35">{pending.length ? "No confirmed action in this slot." : empty}</p>}
+    {pending.length ? <div className="mt-3 border-t border-amber-300/20 pt-3"><p className="text-xs font-bold text-amber-200">Safety notes & decisions requiring review</p><ul className="mt-2 space-y-2 text-sm text-amber-100/70">{pending.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}</ul></div> : null}
   </div>;
 }
 
