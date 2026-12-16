@@ -124,6 +124,7 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [readinessDiagnostics,setReadinessDiagnostics]=useState<NonNullable<NonNullable<import("@/types/health-planner").HealthPlanWindow["repair"]>["skinReadiness"]>>([]);
   const [treatmentProducts,setTreatmentProducts]=useState<PersonalProduct[]|null>(null);
   const [treatmentOpen,setTreatmentOpen]=useState(false);
   const [treatmentStatus,setTreatmentStatus]=useState<Record<string,TreatmentStatus>>({});
@@ -186,8 +187,8 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
     try {
       await createHealthOwnerUpdate("skincare",report,false);
       setTreatmentOpen(false);
-      try{const result=await repairSavedHealthCare(domain);setDays(result.days);setCoverage(result.coverage);setNotice(`Treatment history saved. ${result.repair?.changedDates.length ?? 0} unlocked routines updated. Future rolling plans use this history.`);await load();}
-      catch(e){setNotice(`Treatment history saved. Applying the rotation was not completed: ${e instanceof Error?e.message:"try Apply saved treatment rotation again"}`);}
+      try{const result=await repairSavedHealthCare(domain);setReadinessDiagnostics(result.repair?.skinReadiness??[]);setDays(result.days);setCoverage(result.coverage);setNotice(`Treatment history saved. ${result.repair?.changedDates.length ?? 0} unlocked routines updated. Future rolling plans use this history.`);await load();}
+      catch(e){setNotice(`Treatment history saved. Automatic local rotation was requested; immediate application could not complete: ${e instanceof Error?e.message:"try Apply saved treatment rotation again"}`);}
     }catch(e){setError(e instanceof Error?e.message:"Unable to save treatment history.");}
     finally{setBusy("");}
   }
@@ -202,8 +203,8 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
       const saved = await createHealthOwnerUpdate(domain, text.trim(), !readiness);
       setText("");
       if (readiness) {
-        try { const result=await repairSavedHealthCare(domain);setDays(result.days);setCoverage(result.coverage);setNotice(`Treatment history saved. ${result.repair?.changedDates.length ?? 0} unlocked routines updated. Future rolling plans use this history.`);await load(); }
-        catch (e) {setNotice(`Treatment history saved. Applying the saved rotation was not completed: ${e instanceof Error?e.message:"try Apply saved treatment rotation again"}`);}
+        try { const result=await repairSavedHealthCare(domain);setReadinessDiagnostics(result.repair?.skinReadiness??[]);setDays(result.days);setCoverage(result.coverage);setNotice(`Treatment history saved. ${result.repair?.changedDates.length ?? 0} unlocked routines updated. Future rolling plans use this history.`);await load(); }
+        catch (e) {setNotice(`Treatment history saved. Automatic local rotation was requested; immediate application could not complete: ${e instanceof Error?e.message:"try Apply saved treatment rotation again"}`);}
         return;
       }
       await load();
@@ -222,8 +223,10 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
     setBusy("repair"); setError(""); setNotice("");
     try {
       const result = await repairSavedHealthCare(domain);
+      setReadinessDiagnostics(result.repair?.skinReadiness??[]);
+      if(result.repair?.conflictDates?.length)setError(`These dates changed during repair and were not overwritten: ${result.repair.conflictDates.join(", ")}. Refresh and reapply if needed.`);
       setDays(result.days); setCoverage(result.coverage);
-      setNotice(result.repair?.repairedSteps ? `Updated ${result.repair.repairedSteps} care routine items across ${result.repair.changedDates.length} saved days. Other routines were preserved.` : "Saved care routines already match the current evidence and treatment rotation. Report actual product tolerance or regenerate if your condition changes.");
+      setNotice(result.repair?.repairedSteps ? `Updated ${result.repair.repairedSteps} care routine items across ${result.repair.changedDates.length} saved days. Other routines were preserved.` : "No saved routines changed. Check the backend treatment status below for individual reasons.");
     } catch (e) {setError(e instanceof Error ? e.message : "Unable to repair care routines.");}
     finally {setBusy("");}
   }
@@ -279,7 +282,8 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
       {!days.length ? <p className="mt-4 rounded-[16px] border border-dashed border-white/10 p-5 text-sm text-white/35">{loading ? "Loading saved Health plan…" : "No saved Health plan yet. Check AI Plan readiness or use the scheduled planner."}</p> : null}
     </section>
 
-    {<div className="flex flex-wrap items-center gap-3">{["skincare","haircare"].includes(domain) ? <button disabled={!!busy} onClick={repairCare} className="rounded-xl bg-[#C6FF32] px-4 py-2 text-sm font-black text-black disabled:opacity-40">{busy==="repair"?"Repairing…":"Apply saved treatment rotation"}</button> : null}<button disabled={!!busy || !day || day.lockedByOwner || day.status!=="planned"} onClick={regenerateSelected} className="rounded-xl border border-white/10 px-4 py-2 text-sm font-bold disabled:opacity-40">{busy==="regenerate"?"Regenerating…":`Regenerate ${title.toLowerCase()} for selected day`}</button><button disabled={!!busy || !days.some(item=>item.status==="planned"&&!item.lockedByOwner)} onClick={regenerateModuleWindow} className="rounded-xl border border-white/10 px-4 py-2 text-sm font-bold disabled:opacity-40">{busy==="regenerate-window"?"Rebuilding module…":`Rebuild 7-day ${title.toLowerCase()} plan`}</button>{day?<span className="text-xs text-white/50">Plan version {day.version} · Last plan update {new Date(day.generatedAt).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})}</span>:null}</div>}
+    {domain==='skincare' && readinessDiagnostics.length>0 ? <section className="rounded-xl border border-white/10 p-4 text-sm"><p className="font-bold">Saved treatment status · backend verification</p><div className="mt-2 space-y-2">{readinessDiagnostics.map((item,i)=><div key={`${item.name}-${i}`} className="flex flex-wrap items-start justify-between gap-2 border-t border-white/10 pt-2"><span>{item.name}<small className="block text-white/50">{item.reportedTolerance?'Prior use confirmed':'No matching confirmation'}{item.blockReason?` · ${item.blockReason}`:''}</small></span><span className={item.state==='tolerated'?'text-[#C6FF32]':'text-amber-200'}>{item.state.replaceAll('_',' ')}</span></div>)}</div></section>:null}
+    {<div className="flex flex-wrap items-center gap-3">{["skincare","haircare"].includes(domain) ? <button disabled={!!busy} onClick={repairCare} className="rounded-xl bg-[#C6FF32] px-4 py-2 text-sm font-black text-black disabled:opacity-40">{busy==="repair"?"Repairing…":"Apply saved treatment rotation"}</button> : null}<button disabled={!!busy || !day || day.lockedByOwner || day.status!=="planned"} onClick={regenerateSelected} className="rounded-xl border border-white/10 px-4 py-2 text-sm font-bold disabled:opacity-40">{busy==="regenerate"?"Regenerating…":`Regenerate ${title.toLowerCase()} for selected day`}</button><button disabled={!!busy || !days.some(item=>item.status==="planned"&&!item.lockedByOwner)} onClick={regenerateModuleWindow} className="rounded-xl border border-white/10 px-4 py-2 text-sm font-bold disabled:opacity-40">{busy==="regenerate-window"?"Rebuilding module…":`Rebuild 7-day ${title.toLowerCase()} plan`}</button>{day?<span className="text-xs text-white/50">Plan version {day.version} · Last plan update {new Date(day.updatedAt ?? day.generatedAt).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})}</span>:null}</div>}
     {day ? <section className="rounded-[24px] border border-white/10 bg-white/[0.025] p-5 sm:p-6"><div className="mb-5"><p className="text-xs font-black uppercase tracking-[0.14em] text-white/30">AI plan · {day.dateKey}{day.dateKey === todayDateKey ? " · Today" : ""}</p><h3 className="mt-2 text-xl font-black">{domain==="skincare"?skinDayTitle(day):domain==="gym"?day.training.title:domain==="haircare"?day.haircare.improvementFocus:day.focus}</h3><p className="mt-2 text-sm leading-6 text-white/45">{domain==="skincare"?"Follow the actual numbered steps below. The weekly treatment target is separate from products still awaiting tolerance. A planned target is not an instruction to apply it.":day.rationale}</p></div><PlanDetail day={day} domain={domain} /></section> : null}
 
     <section className="rounded-[24px] border border-white/10 bg-white/[0.025] p-5 sm:p-6"><h3 className="text-lg font-black">Tell HSAKAA what changed</h3><p className="mt-1 text-sm leading-6 text-white/40">Examples: “I changed this product”, “this meal is hard to follow”, “my doctor changed the timing”, “this routine irritated me”. Your update is remembered and refreshes only this module across the rolling plan. Medication and medically significant dose changes remain owner/clinician-led.</p><textarea value={text} onChange={(event) => setText(event.target.value)} rows={4} placeholder={`Update ${title.toLowerCase()}…`} className="mt-4 w-full rounded-[16px] border border-white/10 bg-black/20 px-4 py-3 text-sm text-white outline-none placeholder:text-white/20 focus:border-[#C6FF32]/40" /><button disabled={busy === "update" || !text.trim()} onClick={sendUpdate} className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-[14px] bg-[#C6FF32] px-4 text-sm font-black text-[#030608] disabled:opacity-40">{busy === "update" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}Apply update</button>{updates.length ? <div className="mt-5 border-t border-white/10 pt-4"><p className="text-xs font-black uppercase tracking-[0.14em] text-white/25">Recent updates</p><div className="mt-2 space-y-2">{updates.map((item) => <div key={item._id} className="rounded-[14px] bg-white/[0.025] px-4 py-3 text-sm leading-6 text-white/45">{item.update}</div>)}</div></div> : null}</section>

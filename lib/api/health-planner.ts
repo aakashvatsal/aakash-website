@@ -319,6 +319,26 @@ export async function generateMissingHealthDays(onProgress?: (window: HealthPlan
   return { window, generated: [...initial].filter(key => window.days.some(day => day.dateKey === key)).length, active: false };
 }
 
+export async function rebuildFullHealthWindow(onProgress?: (window:HealthPlanWindow,done:number,total:number)=>void) {
+  const batch=await request<{jobs:Array<{jobId:string;dateKey:string;state:string}>;protectedDates:string[]}>("/generation-jobs/rebuild-window",{method:"POST"},"Unable to queue the full Health rebuild.");
+  const pending=new Map(batch.jobs.map(job=>[job.jobId,job]));
+  const failures:Array<{dateKey:string;error:string}>=[];
+  let done=0;let window=await getHealthPlanWindow(7);
+  onProgress?.(window,done,batch.jobs.length);
+  const deadline=Date.now()+30*60_000;
+  while(pending.size && Date.now()<deadline){
+    await new Promise(resolve=>setTimeout(resolve,4000));
+    await Promise.all([...pending.values()].map(async entry=>{
+      let status:GenerationJob;
+      try{status=await request<GenerationJob>(`/generation-jobs/${encodeURIComponent(entry.jobId)}`);}catch{return;}
+      if(status.state==='completed'){pending.delete(entry.jobId);done++;}
+      else if(status.state==='failed'){pending.delete(entry.jobId);failures.push({dateKey:entry.dateKey,error:status.error||'Generation failed'});}
+    }));
+    window=await getHealthPlanWindow(7);onProgress?.(window,done,batch.jobs.length);
+  }
+  return {window,done,total:batch.jobs.length,failures,pending:pending.size,protectedDates:batch.protectedDates};
+}
+
 export function repairSavedHealthCare(scope: HealthOwnerUpdateDomain = "general") {
   return request<HealthPlanWindow>(scope === "general" ? "/repair-care" : `/repair-care/${encodeURIComponent(scope)}`, {method:"POST"}, "Unable to repair saved care routines.");
 }

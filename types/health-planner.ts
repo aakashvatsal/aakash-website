@@ -143,6 +143,7 @@ export type HealthStrategy = {
   measurementPlan: string[];
   safetyEscalations: string[];
   generatedAt: string;
+  updatedAt?: string;
   version: number;
 };
 
@@ -307,6 +308,7 @@ export type HealthPlanDay = {
   signals: string[];
   guardrails: string[];
   generatedAt: string;
+  updatedAt?: string;
   version: number;
 };
 
@@ -327,7 +329,7 @@ export type HealthPlanWindow = {
   latestGeneratedAt?: string | null;
   automation?: { bufferDate: string; bufferReady: boolean; queued: number; running: number; latestFailure: {dateKey:string;error?:string;updatedAt:string} | null };
   days: HealthPlanDay[];
-  repair?: { changedDates: string[]; repairedSteps: number; eligibleDays: number };
+  repair?: { changedDates: string[]; repairedSteps: number; eligibleDays: number; conflictDates?: string[]; skinReadiness?: Array<{name:string;role:string;state:string;reportedTolerance:boolean;blockReason:string}> };
   generation?: { generated: number; queued?: number; jobIds?: string[]; skipped?: string; reason?: string; dateKeys?: string[]; error?: string };
 };
 
@@ -436,6 +438,7 @@ export type HealthPlanReview = {
   safetyFlags: string[];
   nextActions: string[];
   generatedAt: string;
+  updatedAt?: string;
   version: number;
 };
 

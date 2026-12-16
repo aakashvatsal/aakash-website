@@ -29,6 +29,7 @@ import {
 import {
   createHealthGoal,
   generateMissingHealthDays,
+  rebuildFullHealthWindow,
   generateHealthStrategy,
   getHealthPhotoContentUrl,
   getHealthSourceReportContentUrl,
@@ -3208,24 +3209,17 @@ export function HealthPlannerWorkspace() {
                   ? "7-day plan complete"
                   : `Generate ${windowData?.coverage.missingDays ?? 7} missing day${(windowData?.coverage.missingDays ?? 7) === 1 ? "" : "s"}`}
               </button>
-              <button type="button" disabled={busy || !setup?.readiness.planReady || !windowData?.days.some(day => day.dateKey > windowData.coverage.today && day.status === "planned" && !day.lockedByOwner)}
+              <button type="button" disabled={busy || !setup?.readiness.planReady}
                 onClick={() => {
-                  const dates = (windowData?.days ?? []).filter(day => day.dateKey > (windowData?.coverage.today ?? "") && day.status === "planned" && !day.lockedByOwner).map(day => day.dateKey);
-                  setBusy(true); setError(""); setNotice("");
-                  void (async () => {
-                    let saved = 0;
-                    try {
-                      for (const date of dates) {
-                        setWindowData(await regenerateHealthPlanDay(date));
-                        saved++;
-                        setNotice(`Rebuilt ${saved}/${dates.length} future days.`);
-                      }
-                    } catch (error) {
-                      setError(`${saved}/${dates.length} future days rebuilt. ${error instanceof Error ? error.message : "Generation failed."}`);
-                    } finally { setBusy(false); }
-                  })();
+                  if(!window.confirm("Rebuild every unlocked date, including today and missing dates? All health modules on those dates will be regenerated. Completed, skipped and locked dates are preserved."))return;
+                  setBusy(true);setError("");setNotice("Queuing all unlocked health dates…");
+                  void rebuildFullHealthWindow((window,done,total)=>{setWindowData(window);setNotice(`${done}/${total} full health days saved. Queued jobs continue on the backend.`);}).then(result=>{
+                    setWindowData(result.window);
+                    setNotice(`${result.done}/${result.total} full days saved. ${result.protectedDates.length} protected dates kept. ${result.pending?`${result.pending} still queued or running.`:""}`);
+                    if(result.failures.length)setError(result.failures.map(f=>`${f.dateKey}: ${f.error}`).join("; "));
+                  }).catch(error=>setError(error instanceof Error?error.message:"Full rebuild failed. Check queued jobs before retrying.")).finally(()=>setBusy(false));
                 }} className="inline-flex min-h-11 items-center gap-2 rounded-[14px] border border-white/15 px-4 text-sm font-black text-white/75 disabled:opacity-40">
-                <RefreshCw className="h-4 w-4" /> Rebuild all future routines
+                <RefreshCw className="h-4 w-4" /> Rebuild full 7-day plan (all modules)
               </button>
             </div>
           </div>
