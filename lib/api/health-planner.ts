@@ -287,7 +287,24 @@ export function ensureHealthPlan(forceRefresh = false, aheadDays = 7, maxDays?: 
   );
 }
 
-/** One day per request avoids keeping a proxy connection open for the whole week. */
+type GenerationJob = { jobId: string | null; state: "queued" | "running" | "completed" | "failed"; error?: string; dateKey?: string; savedVersion?: number };
+
+async function runHealthGeneration(path: string): Promise<GenerationJob> {
+  const accepted = await request<GenerationJob>(path, { method: "POST" }, "Unable to queue Health generation.");
+  if (!accepted.jobId) return accepted;
+  const deadline = Date.now() + 20 * 60_000;
+  let failures = 0;
+  while (Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    let job: GenerationJob;
+    try { job = await request<GenerationJob>(`/generation-jobs/${encodeURIComponent(accepted.jobId)}`); failures = 0; }
+    catch (error) { if (++failures >= 5) throw new Error(`Generation job ${accepted.jobId} was queued, but its status cannot be read. Refresh coverage before retrying.`); continue; }
+    if (job.state === "failed") throw new Error(`Health generation failed for ${job.dateKey}: ${job.error || "Check backend logs."}`);
+    if (job.state === "completed") return job;
+  }
+  throw new Error(`Generation job ${accepted.jobId} is still queued or running. It continues on the backend; refresh coverage before retrying.`);
+}
+
 export async function generateMissingHealthDays(onProgress?: (window: HealthPlanWindow) => void) {
   let window = await getHealthPlanWindow(7);
   const initial = new Set(window.coverage.missingDateKeys);
@@ -295,22 +312,9 @@ export async function generateMissingHealthDays(onProgress?: (window: HealthPlan
   if (!window.setup.planReady) throw new Error("Complete the Health baseline and add an active goal first.");
   for (let attempt = 0; attempt < 14 && window.coverage.missingDays; attempt++) {
     const previous = window.coverage.missingDays;
-    try {
-      window = await ensureHealthPlan(false, 7, 1);
-    } catch (error) {
-      // The request may have timed out after persistence. Read actual saved coverage.
-      const saved = await getHealthPlanWindow(7).catch(() => null);
-      if (saved) { window = saved; onProgress?.(window); }
-      if (!saved || saved.coverage.missingDays >= previous) throw error;
-      continue;
-    }
-    onProgress?.(window);
-    if (window.generation?.skipped === "another_planner_run_is_active") {
-      // The cron/manual run already owns the lease. Avoid starting duplicate AI calls.
-      return { window, generated: [...initial].filter(key => window.days.some(day => day.dateKey === key)).length, active: true };
-    }
-    if (window.generation?.error) throw new Error(window.generation.error);
-    if (window.coverage.missingDays >= previous) throw new Error("No additional Health day was saved. Check planner readiness or backend logs and retry.");
+    try { await runHealthGeneration("/generation-jobs/missing"); }
+    finally { window = await getHealthPlanWindow(7); onProgress?.(window); }
+    if (window.coverage.missingDays >= previous) throw new Error("No additional date was saved. Refresh coverage and check generation logs.");
   }
   return { window, generated: [...initial].filter(key => window.days.some(day => day.dateKey === key)).length, active: false };
 }
@@ -319,12 +323,12 @@ export function repairSavedHealthCare() {
   return request<HealthPlanWindow>("/repair-care", {method:"POST"}, "Unable to repair saved care routines.");
 }
 
-export function regenerateHealthPlanDay(dateKey: string) {
-  return request<HealthPlanWindow>(
-    `/days/${encodeURIComponent(dateKey)}/regenerate`,
-    { method: "POST" },
-    "Unable to regenerate this Health day.",
-  );
+export async function regenerateHealthPlanDay(dateKey: string) {
+  const job = await runHealthGeneration(`/generation-jobs/days/${encodeURIComponent(dateKey)}`);
+  const window = await getHealthPlanWindow(7);
+  const saved = window.days.find(day => day.dateKey === dateKey);
+  if (!saved || (job.savedVersion !== undefined && saved.version < job.savedVersion)) throw new Error("Saved date is not in the current window. Refresh coverage.");
+  return window;
 }
 
 export function updateHealthPlanDay(

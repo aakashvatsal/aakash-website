@@ -1238,6 +1238,15 @@ export function HealthPlannerWorkspace() {
       .finally(() => setLoading(false));
   }, [refresh]);
 
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      if (busy || document.visibilityState === "hidden") return;
+      void getHealthPlanWindow(7).then(value => { if (!cancelled) setWindowData(value); }).catch(() => undefined);
+    }, 30_000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [busy]);
+
   async function captureCurrentLocation() {
     setBusy(true);
     setError("");
@@ -3220,6 +3229,10 @@ export function HealthPlannerWorkspace() {
               </button>
             </div>
           </div>
+          {windowData?.automation ? <div className="mt-4 rounded-xl border border-white/10 bg-white/[0.025] p-3 text-sm text-white/65">
+            <p>Next-day buffer: {windowData.automation.bufferDate} · {windowData.automation.bufferReady ? "Saved" : "Not yet saved"} · {windowData.automation.queued} queued · {windowData.automation.running} running</p>
+            {windowData.automation.latestFailure ? <p className="mt-1 text-amber-200">Latest generation failure ({windowData.automation.latestFailure.dateKey}): {windowData.automation.latestFailure.error || "Check backend logs."}</p> : null}
+          </div> : null}
           {windowData?.coverage ? (
             <div className="mt-5 flex flex-wrap gap-2 text-xs font-bold">
               <span className="rounded-xl bg-white/[0.04] px-3 py-2 text-white/50">

@@ -325,9 +325,10 @@ export type HealthPlanWindow = {
     futureCoverageDays: number;
   };
   latestGeneratedAt?: string | null;
+  automation?: { bufferDate: string; bufferReady: boolean; queued: number; running: number; latestFailure: {dateKey:string;error?:string;updatedAt:string} | null };
   days: HealthPlanDay[];
   repair?: { changedDates: string[]; repairedSteps: number; eligibleDays: number };
-  generation?: { generated: number; skipped?: string; reason?: string; dateKeys?: string[]; error?: string };
+  generation?: { generated: number; queued?: number; jobIds?: string[]; skipped?: string; reason?: string; dateKeys?: string[]; error?: string };
 };
 
 export type HealthBaselinePayload = Omit<HealthBaseline, "_id" | "key" | "onboardingCompletedAt">;

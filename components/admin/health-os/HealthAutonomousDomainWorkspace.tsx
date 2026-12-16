@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { CalendarDays, Loader2, RefreshCw, Send } from "lucide-react";
 
 import { DomainProducts, DomainPhotoEvidence } from "./HealthDomainEvidence";
@@ -79,16 +79,18 @@ function Metric({ label, value }: { label: string; value: string }) {
 
 function BulletPlan({ title, items, empty }: { title: string; items: string[]; empty: string }) {
   const pending = items.filter(item => /^\[(BUY|REVIEW)\]/i.test(item));
-  const routine = items.filter(item => !/^\[(BUY|REVIEW)\]/i.test(item));
+  const notes = items.filter(item => /^\[NOTE\]/i.test(item));
+  const routine = items.filter(item => !/^\[(BUY|REVIEW|NOTE)\]/i.test(item));
   return <div className="rounded-[18px] border border-white/10 bg-black/20 p-4">
     <p className="text-xs font-black uppercase tracking-[0.14em] text-white/35">{title}</p>
-    {routine.length ? <ol className="mt-3 space-y-2 text-sm leading-6 text-white/75">{routine.map((item, index) => <li key={`${item}-${index}`} className="flex gap-2"><span className="shrink-0 font-bold text-[#C6FF32]">{index + 1}.</span><span>{item.replace(/^\[(OWNED|DO)\]\s*/i, "").replace(/^\s*(?:\*\*)?\d+\.(?:\*\*)?\s*/, "")}</span></li>)}</ol> : <p className="mt-3 text-sm text-white/35">{pending.length ? "No confirmed action in this slot." : empty}</p>}
+    {routine.length ? <ol className="mt-3 space-y-2 text-sm leading-6 text-white/75">{routine.map((item, index) => <li key={`${item}-${index}`} className="flex gap-2"><span className="shrink-0 font-bold text-[#C6FF32]">{index + 1}.</span><span className="min-w-0">{(() => { const clean=item.replace(/^\[(OWNED|DO)\]\s*/i, "").replace(/^\s*(?:\*\*)?\d+\.(?:\*\*)?\s*/, ""); const match= /^\[OWNED\]/i.test(item) ? clean.match(/^(.+?)\s+[-–—]\s+(.+)$/) : null; return match ? <><span className="block font-bold text-white/90">{match[1]}</span><span className="block text-white/65">{match[2]}</span></> : clean; })()}</span></li>)}</ol> : <p className="mt-3 text-sm text-white/35">{pending.length ? "No confirmed action in this slot." : empty}</p>}
+    {notes.length ? <div className="mt-3 space-y-2 border-t border-white/10 pt-3 text-sm text-white/70">{notes.map((item,index)=><p key={`${item}-${index}`}>{item.replace(/^\[NOTE\]\s*/i, "")}</p>)}</div> : null}
     {pending.length ? <div className="mt-3 border-t border-amber-300/20 pt-3"><p className="text-xs font-bold text-amber-200">Safety notes & decisions requiring review</p><ul className="mt-2 space-y-2 text-sm text-amber-100/70">{pending.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}</ul></div> : null}
   </div>;
 }
 
 export function HealthAutonomousDomainWorkspace({ domain, title, description }: Props) {
-  const todayDateKey = useMemo(todayInIndia, []);
+  const [todayDateKey, setTodayDateKey] = useState(todayInIndia);
   const [days, setDays] = useState<HealthPlanDay[]>([]);
   const [selectedDateKey, setSelectedDateKey] = useState(todayDateKey);
   const [coverage, setCoverage] = useState<{ plannedDays: number; expectedDays: number; isCovered: boolean } | null>(null);
@@ -102,19 +104,33 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
   const load = useCallback(async () => {
     setLoading(true); setError("");
     const planRead = getHealthPlanWindow(7).then(window => {
-      setDays(window.days); setCoverage(window.coverage);
-      setSelectedDateKey(current => window.days.some(item => item.dateKey === current) ? current : window.days.some(item => item.dateKey === todayDateKey) ? todayDateKey : window.days[0]?.dateKey ?? todayDateKey);
+      setDays(window.days); setCoverage(window.coverage); setTodayDateKey(window.coverage.today);
+      setSelectedDateKey(current => window.days.some(item => item.dateKey === current) ? current : window.days.some(item => item.dateKey === window.coverage.today) ? window.coverage.today : window.days[0]?.dateKey ?? window.coverage.today);
     }).finally(() => setLoading(false));
     const updatesRead = getHealthOwnerUpdates(domain, 5).then(setUpdates);
     // Navigation is read-only; the existing hourly/daily planner fills gaps.
     const outcomes = await Promise.allSettled([planRead, updatesRead]);
     const failure = outcomes.find(result => result.status === "rejected");
     if (failure?.status === "rejected") throw failure.reason;
-  }, [domain, todayDateKey]);
+  }, [domain]);
 
   useEffect(() => {
     load().catch((value) => setError(value instanceof Error ? value.message : `Unable to load ${title}.`));
   }, [load, title]);
+
+  // Read saved coverage periodically, including when the page remains open overnight.
+  useEffect(() => {
+    let cancelled = false;
+    const poll = async () => {
+      if (document.visibilityState === 'hidden' || busy) return;
+      try { const window = await getHealthPlanWindow(7); if (!cancelled) {
+        setDays(window.days); setCoverage(window.coverage); setTodayDateKey(window.coverage.today);
+        setSelectedDateKey(current => window.days.some(item => item.dateKey===current) ? current : window.coverage.today);
+      }} catch { /* keep last saved plan; manual Refresh still shows request failures */ }
+    };
+    const timer = window.setInterval(poll, 30_000);
+    return () => { cancelled=true; window.clearInterval(timer); };
+  }, [busy]);
 
   const day = days.find((item) => item.dateKey === selectedDateKey) ?? days[0] ?? null;
 
@@ -128,7 +144,8 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
       setText("");
       await load();
       const g = saved.generation;
-      if (!g || g.skipped || g.error || !g.generated) setNotice(`Feedback saved, but plan refresh was not completed: ${g?.error || g?.skipped || "no days changed (locked, completed or unavailable)."}`);
+      if (g?.queued) setNotice(`Feedback saved. ${g.queued} day(s) queued for regeneration; saved results refresh automatically.${g.error ? ` ${g.error}` : ""}`);
+      else if (!g || g.skipped || g.error || !g.generated) setNotice(`Feedback saved, but plan refresh was not completed: ${g?.error || g?.skipped || "no days changed (locked, completed or unavailable)."}`);
       else setNotice(`Feedback saved. ${g.generated} day(s) refreshed${g.dateKeys?.includes(selectedDateKey) ? "; selected day updated" : "; selected day unchanged"}.`);
     } catch (value) {
       setError(value instanceof Error ? value.message : "Unable to apply update.");
@@ -142,7 +159,7 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
     try {
       const result = await repairSavedHealthCare();
       setDays(result.days); setCoverage(result.coverage);
-      setNotice(result.repair?.repairedSteps ? `Repaired ${result.repair.repairedSteps} generic care reviews across ${result.repair.changedDates.length} saved days. Other routines were preserved.` : "No repairable generic reviews matched eligible saved products. Check inventory status or regenerate the selected day.");
+      setNotice(result.repair?.repairedSteps ? `Updated ${result.repair.repairedSteps} care routine items across ${result.repair.changedDates.length} saved days. Other routines were preserved.` : "Saved care routines already use the current format. Regenerate a day to reassess treatment choices.");
     } catch (e) {setError(e instanceof Error ? e.message : "Unable to repair care routines.");}
     finally {setBusy("");}
   }
@@ -159,7 +176,7 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
     {domain === "gym" ? <HealthGymGoal /> : null}
     <DomainPhotoEvidence key={`photo:${domain}`} domain={domain} />
     <DomainProducts key={`products:${domain}`} domain={domain} />
-    {["skincare", "haircare", "intimate_care"].includes(domain) ? <section className="rounded-[20px] border border-white/10 p-4 text-sm text-white/60">Follow the ordered [OWNED] and [DO] routine. Pending purchases and reviews are separated from daily actions. Report irritation or a product change in Products or Tell HSAKAA what changed.</section> : null}
+    {["skincare", "haircare", "intimate_care"].includes(domain) ? <section className="rounded-[20px] border border-white/10 p-4 text-sm text-white/60">Follow the numbered product, amount and application instructions. Treatment decisions and genuine safety reviews are separate. Report irritation or a product change in Products or Tell HSAKAA what changed.</section> : null}
     {domain === "diet" ? <section className="rounded-[20px] border border-white/10 p-4 text-sm text-white/60">Nutrition uses your saved goals, dietary constraints and available report evidence. <Link href="/admin/health/plan" className="font-bold text-[#C6FF32]">Upload existing medical reports (Photos / reports tab)</Link> or <Link href="/admin/health/attention" className="font-bold text-[#C6FF32]">check what is missing</Link>. No new lab tests are required by this prompt.</section> : null}
     {notice ? <div role="status" className="rounded-xl border border-white/10 p-4 text-sm text-white/75">{notice}</div> : null}
     {error ? <div className="rounded-[18px] border border-red-400/20 bg-red-400/10 p-4 text-sm text-red-200">{error}</div> : null}
