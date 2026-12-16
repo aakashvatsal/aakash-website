@@ -22,7 +22,6 @@ import {
   getHealthIntelligence,
   getHealthMorningBrief,
   getHealthPlanWindow,
-  regenerateHealthPlanDay,
   saveHealthExecutionFeedback,
   syncRecentWhoopHealth,
   updateHealthRoutineTask,
@@ -297,24 +296,6 @@ export function HealthTodayWorkspace() {
     }
   }
 
-  const canReplan = Boolean(!planLoading && !progressLoading && day && day.status === "planned" && !day.lockedByOwner && progress && progress.planVersion === day.version && progress.tasks.every(task => task.status === "pending"));
-  async function replanToday() {
-    if (!canReplan || busy || !window.confirm("Rebuild today’s unstarted routine from your saved goals, products, reports and recent data? This uses AI allowance. Future days are updated by the scheduled planner.")) return;
-    executionRevision.current++;
-    setBusy("replan"); setError(""); setNotice("");
-    try {
-      const [latestProgress, latestWindow] = await Promise.all([getHealthDailyProgress(dateKey), getHealthPlanWindow(7)]);
-      const latestDay = latestWindow.days.find(item => item.dateKey === dateKey);
-      if (!latestDay || latestDay.lockedByOwner || latestDay.status !== "planned" || latestProgress.tasks.some(task => task.status !== "pending")) {
-        throw new Error("Today is locked or execution has started. Keep your existing routine; future days adapt automatically.");
-      }
-      await regenerateHealthPlanDay(dateKey);
-      await refreshToday(false);
-      setNotice("Today’s plan was regenerated. Review the updated routine before following it.");
-    } catch (value) {
-      setError(value instanceof Error ? value.message : "Unable to regenerate today’s plan. Refresh to check its current status.");
-    } finally { setBusy(""); }
-  }
   const requests = brief?.attention ?? [];
   const gymGoalRequested = requests.some(item => item.sourceType === "adaptive_care" && item.sourceKey === "gym_goal");
   const m = progress?.automaticMetrics;
@@ -359,10 +340,10 @@ export function HealthTodayWorkspace() {
             <RefreshCw className={`h-4 w-4 ${busy === "refresh" ? "animate-spin" : ""}`} />
             Sync health data
           </button>
-          <button type="button" disabled={!canReplan || !!busy} onClick={() => void replanToday()} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#C6FF32] px-3 text-xs font-black text-black disabled:opacity-40"><Sparkles className="h-4 w-4" />{busy === "replan" ? "Replanning…" : "Update today’s routine"}</button>
+          <Link href="/admin/health/plan" className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#C6FF32] px-3 text-xs font-black text-black"><Sparkles className="h-4 w-4" />Manage complete plan</Link>
           </div>
         </div>
-        {!canReplan && day ? <p className="mt-3 text-xs text-white/45">Updating today is available only before any tasks are marked done or skipped and while the day is unlocked. Future plans remain adaptive.</p> : null}
+        <p className="mt-3 text-xs text-white/45">Use AI Plan to regenerate the complete day, or open a module to regenerate only its routine.</p>
       </section>
       {Object.entries(sectionErrors).length ? <section role="status" className="rounded-xl border border-amber-300/20 p-4 text-sm text-amber-200">{Object.entries(sectionErrors).map(([name, message]) => <p key={name}>{name}: {message}</p>)}<p className="mt-2 text-white/50">Other sections remain available. Any previously shown values may be stale until refreshed.</p></section> : null}
       {notice ? <p role="status" className="rounded-xl border border-[#C6FF32]/20 p-4 text-sm text-[#C6FF32]">{notice}</p> : null}

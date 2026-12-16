@@ -319,12 +319,12 @@ export async function generateMissingHealthDays(onProgress?: (window: HealthPlan
   return { window, generated: [...initial].filter(key => window.days.some(day => day.dateKey === key)).length, active: false };
 }
 
-export function repairSavedHealthCare() {
-  return request<HealthPlanWindow>("/repair-care", {method:"POST"}, "Unable to repair saved care routines.");
+export function repairSavedHealthCare(scope: HealthOwnerUpdateDomain = "general") {
+  return request<HealthPlanWindow>(scope === "general" ? "/repair-care" : `/repair-care/${encodeURIComponent(scope)}`, {method:"POST"}, "Unable to repair saved care routines.");
 }
 
-export async function regenerateHealthPlanDay(dateKey: string) {
-  const job = await runHealthGeneration(`/generation-jobs/days/${encodeURIComponent(dateKey)}`);
+export async function regenerateHealthPlanDay(dateKey: string, scope: HealthOwnerUpdateDomain = "general") {
+  const job = await runHealthGeneration(`/generation-jobs/days/${encodeURIComponent(dateKey)}${scope === "general" ? "" : `/scope/${encodeURIComponent(scope)}`}`);
   const window = await getHealthPlanWindow(7);
   const saved = window.days.find(day => day.dateKey === dateKey);
   if (!saved || (job.savedVersion !== undefined && saved.version < job.savedVersion)) throw new Error("Saved date is not in the current window. Refresh coverage.");

@@ -750,7 +750,7 @@ function DayCard({
             className="inline-flex min-h-9 items-center gap-2 rounded-xl border border-[#C6FF32]/25 px-3 text-xs font-bold text-[#C6FF32] disabled:opacity-40"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${regenerating ? "animate-spin" : ""}`} />
-            {regenerating ? "Regenerating…" : "Regenerate"}
+            {regenerating ? "Regenerating…" : "Regenerate entire day"}
           </button>
           <button
             type="button"
@@ -3225,7 +3225,7 @@ export function HealthPlannerWorkspace() {
                     } finally { setBusy(false); }
                   })();
                 }} className="inline-flex min-h-11 items-center gap-2 rounded-[14px] border border-white/15 px-4 text-sm font-black text-white/75 disabled:opacity-40">
-                <RefreshCw className="h-4 w-4" /> Rebuild future days
+                <RefreshCw className="h-4 w-4" /> Rebuild all future routines
               </button>
             </div>
           </div>
