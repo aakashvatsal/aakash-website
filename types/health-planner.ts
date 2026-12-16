@@ -455,6 +455,7 @@ export type HealthProgressSummary = {
 };
 
 export type HealthOwnerUpdate = {
+  repair?: HealthPlanWindow["repair"];
   generation?: HealthPlanWindow["generation"];
   _id: string;
   domain: HealthOwnerUpdateDomain;

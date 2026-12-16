@@ -29,6 +29,7 @@ import {
   createHealthOwnerUpdate,
   getHealthOwnerUpdates,
   getHealthPlanWindow,
+  getHealthQueueStatus,
   getHealthPlannerSetup,
   repairSavedHealthCare,
   regenerateHealthPlanDay,
@@ -136,6 +137,7 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [repairJobId,setRepairJobId]=useState<string|null>(null);
   const [readinessDiagnostics,setReadinessDiagnostics]=useState<NonNullable<NonNullable<import("@/types/health-planner").HealthPlanWindow["repair"]>["skinReadiness"]>>([]);
   const [treatmentProducts,setTreatmentProducts]=useState<PersonalProduct[]|null>(null);
   const [treatmentOpen,setTreatmentOpen]=useState(false);
@@ -174,6 +176,41 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
     return () => { cancelled=true; window.clearInterval(timer); };
   }, [busy]);
 
+  const repairStorageKey=`hsakaa-care-repair:${domain}`;
+  useEffect(()=>{try{setRepairJobId(window.localStorage.getItem(repairStorageKey));}catch{/* storage unavailable */}},[repairStorageKey]);
+  function trackCareRepair(id:string){setRepairJobId(id);try{window.localStorage.setItem(repairStorageKey,id);}catch{/* storage unavailable */}}
+  useEffect(()=>{
+    if(!repairJobId)return;
+    let cancelled=false,inFlight=false;
+    async function pollRepair(){
+      if(cancelled||inFlight||document.visibilityState==='hidden')return;
+      inFlight=true;
+      try{
+        const status=await getHealthQueueStatus([repairJobId!]);
+        if(cancelled)return;
+        const job=status.jobs.find(j=>j.jobId===repairJobId);
+        if(!job){setNotice('Care repair status unavailable. Refresh saved coverage before retrying.');return;}
+        if(job.state==='completed'||job.state==='failed'){
+          if(job.state==='completed')await load();
+          if(cancelled)return;
+          if(job.state==='failed')setError(`Product history is saved; local rotation failed: ${job.error||'Check backend logs.'}`);
+          else setNotice('Saved treatment rotation processed. Check the updated routines; other health modules were preserved.');
+          setRepairJobId(null);try{window.localStorage.removeItem(repairStorageKey);}catch{/* storage unavailable */}
+        }else setNotice(job.state==='queued'?'Product history saved. Local rotation is queued; the active planner will finish first. No AI request is needed.':'Applying saved care routines locally…');
+      }catch(e){if(!cancelled)setNotice('Care repair is saved on the server, but its status could not be read. Refresh coverage before retrying.');}
+      finally{inFlight=false;}
+    }
+    void pollRepair();const timer=window.setInterval(pollRepair,10000);
+    return()=>{cancelled=true;window.clearInterval(timer);};
+  },[repairJobId,repairStorageKey,load]);
+  function showSavedCareResult(result: Pick<HealthOwnerUpdate,"generation"|"repair">, prefix:string){
+    if(result.repair?.skinReadiness)setReadinessDiagnostics(result.repair.skinReadiness);
+    if(result.generation?.error){setError(`${prefix} ${result.generation.error}`);return;}
+    if(result.generation?.queued){const id=result.generation.jobIds?.[0];if(id)trackCareRepair(id);setNotice(`${prefix} Local rotation queued; waiting for the active planner. No need to confirm again.`);return;}
+    if(result.repair?.conflictDates?.length)setError(`Some dates changed during repair: ${result.repair.conflictDates.join(", ")}. Apply the saved rotation again after generation finishes.`);
+    setNotice(`${prefix} ${result.repair?.changedDates.length??0} unlocked routines updated without AI generation.`);
+  }
+
   const day = days.find((item) => item.dateKey === selectedDateKey) ?? days[0] ?? null;
 
   async function configureExactCare(preset:CarePreset, usage:"preserve"|"tolerated"|"untested") {
@@ -203,11 +240,10 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
       for(const k of ["tolerated","untested","paused"] as const)lists[k]=lists[k].filter(v=>!matchesOld(v));
       if(next)lists[next].push(productLabel(saved));
       const report=`Skin routine status: face ${condition}; tolerated: ${lists.tolerated.join(", ")}; untested: ${lists.untested.join(", ")}; paused: ${lists.paused.join(", ")}; stable: ${fields.stable??""}`;
-      await createHealthOwnerUpdate("skincare",report,false);
-      const result=await repairSavedHealthCare("skincare");
-      setReadinessDiagnostics(result.repair?.skinReadiness??[]);setDays(result.days);setCoverage(result.coverage);setTreatmentOpen(false);
-      setNotice(`${productLabel(saved)} saved. ${result.repair?.changedDates.length??0} unlocked days updated without full AI generation. ${next==="tolerated"?"Existing treatment history is active.":"Check its introduction or readiness status below."}`);
+      const result=await createHealthOwnerUpdate("skincare",report,false);
+      setTreatmentOpen(false);
       await load();
+      showSavedCareResult(result,`${productLabel(saved)} and treatment history saved.`);
     }catch(e){setError(e instanceof Error?e.message:"Unable to configure exact product.");}
     finally{setBusy("");}
   }
@@ -233,10 +269,10 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
     const names=(status:TreatmentStatus)=>treatmentProducts.filter(p=>treatmentStatus[p._id]===status).map(productLabel).join(", ");
     const report=`Skin routine status: face ${faceState}; tolerated: ${names("tolerated")}; untested: ${names("untested")}; paused: ${names("paused")}; stable: ${stableWeeks?"4+ weeks":""}`;
     try {
-      await createHealthOwnerUpdate("skincare",report,false);
+      const result=await createHealthOwnerUpdate("skincare",report,false);
       setTreatmentOpen(false);
-      try{const result=await repairSavedHealthCare(domain);setReadinessDiagnostics(result.repair?.skinReadiness??[]);setDays(result.days);setCoverage(result.coverage);setNotice(`Treatment history saved. ${result.repair?.changedDates.length ?? 0} unlocked routines updated. Future rolling plans use this history.`);await load();}
-      catch(e){setNotice(`Treatment history saved. Automatic local rotation was requested; immediate application could not complete: ${e instanceof Error?e.message:"try Apply saved treatment rotation again"}`);}
+      await load();
+      showSavedCareResult(result,"Treatment history saved.");
     }catch(e){setError(e instanceof Error?e.message:"Unable to save treatment history.");}
     finally{setBusy("");}
   }
@@ -251,8 +287,8 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
       const saved = await createHealthOwnerUpdate(domain, text.trim(), !readiness);
       setText("");
       if (readiness) {
-        try { const result=await repairSavedHealthCare(domain);setReadinessDiagnostics(result.repair?.skinReadiness??[]);setDays(result.days);setCoverage(result.coverage);setNotice(`Treatment history saved. ${result.repair?.changedDates.length ?? 0} unlocked routines updated. Future rolling plans use this history.`);await load(); }
-        catch (e) {setNotice(`Treatment history saved. Automatic local rotation was requested; immediate application could not complete: ${e instanceof Error?e.message:"try Apply saved treatment rotation again"}`);}
+        await load();
+        showSavedCareResult(saved,"Treatment history saved.");
         return;
       }
       await load();
@@ -271,10 +307,8 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
     setBusy("repair"); setError(""); setNotice("");
     try {
       const result = await repairSavedHealthCare(domain);
-      setReadinessDiagnostics(result.repair?.skinReadiness??[]);
-      if(result.repair?.conflictDates?.length)setError(`These dates changed during repair and were not overwritten: ${result.repair.conflictDates.join(", ")}. Refresh and reapply if needed.`);
-      setDays(result.days); setCoverage(result.coverage);
-      setNotice(result.repair?.repairedSteps ? `Updated ${result.repair.repairedSteps} care routine items across ${result.repair.changedDates.length} saved days. Other routines were preserved.` : "No saved routines changed. Check the backend treatment status below for individual reasons.");
+      setDays(result.days);setCoverage(result.coverage);
+      showSavedCareResult(result,"Saved care rotation requested.");
     } catch (e) {setError(e instanceof Error ? e.message : "Unable to repair care routines.");}
     finally {setBusy("");}
   }
