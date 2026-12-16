@@ -33,7 +33,7 @@ export function HealthGymGoal({ onSaved }: { onSaved?: () => void } = {}) {
       const horizon=months?{horizonMode:"relative" as const,relativeMonths:Number(months)}:goal?.horizonMode==="exact_date"?{horizonMode:"exact_date" as const,targetDate:goal.targetDate||undefined}:{horizonMode:"ongoing" as const};
       const payload={category:goal?.category||"gym",title:goal?.title||"Gym objective",targetValue:objective.trim(),notes:notes.trim(),...horizon};
       const saved=goal?await updateHealthGoal(goal._id,payload):await createHealthGoal(payload);
-      setGoal(saved);setEditing(false);setMessage("Saved. HSAKAA will reassess future unlocked plan days at the next daily refresh (05:30 IST). Today’s existing plan stays unchanged.");
+      setGoal(saved);setEditing(false);setMessage("Saved. HSAKAA queues future unlocked gym sessions for reassessment. Today’s existing plan and other modules stay unchanged.");
       onSaved?.();
     }catch(e){setMessage(e instanceof Error?e.message:"Unable to save gym goal.");}finally{setBusy(false);}
   }
