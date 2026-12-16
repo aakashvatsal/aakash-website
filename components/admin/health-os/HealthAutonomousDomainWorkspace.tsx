@@ -8,10 +8,17 @@ import { CalendarDays, Loader2, RefreshCw, Send } from "lucide-react";
 import { DomainProducts, DomainPhotoEvidence } from "./HealthDomainEvidence";
 import { HealthGymGoal } from "./HealthGymGoal";
 import { FullHealthNutritionPlan } from "./FullHealthNutritionPlan";
-import { getAllEditableProducts } from "@/lib/api/health-extended";
+import { createProduct, getAllEditableProducts, updateProduct } from "@/lib/api/health-extended";
 import type { PersonalProduct } from "@/types/health-extended";
 
 type TreatmentStatus = "unknown" | "tolerated" | "untested" | "paused";
+const exactCarePresets = [
+  {key:"eye",brand:"The Ordinary",name:"Caffeine Solution 5% + EGCG",match:/\bcaffeine\b/i,subcategory:"Eye serum",slot:"Morning and evening, after cleansing",detail:"Check the bottle says Caffeine Solution 5% + EGCG."},
+  {key:"salicylic",brand:"Minimalist",name:"Salicylic Acid 2%",match:/\bsalicylic acid\b/i,subcategory:"Face serum",slot:"Sunday evening",detail:"Check the bottle is the 2% leave-on serum, not a cleanser or peel."},
+  {key:"azeclair",brand:"Minimalist",name:"Azeclair 17% + Propolis",match:/\b(?:azelaic acid|azeclair)\b/i,subcategory:"Face serum",slot:"Friday evening",detail:"Choose only if the bottle says Azeclair 17% + Propolis. For plain azelaic acid, enter its actual brand, strength and label directions in Products instead."},
+] as const;
+type CarePreset = typeof exactCarePresets[number];
+
 const normalizeProductLabel = (v?: string) => (v??"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
 const productLabel = (p: PersonalProduct) => [p.brand && !(` ${normalizeProductLabel(p.name)} `).includes(` ${normalizeProductLabel(p.brand)} `) ? p.brand : "", p.name, p.variant && !(` ${normalizeProductLabel(p.name)} `).includes(` ${normalizeProductLabel(p.variant)} `) ? p.variant : ""].filter(Boolean).join(" ");
 const productAliases = (p: PersonalProduct) => [productLabel(p),p.name,[p.brand,p.name,p.variant].filter(Boolean).join(" "),[p.name,p.variant].filter(Boolean).join(" ")].map(normalizeProductLabel);
@@ -71,7 +78,12 @@ function skinDayTitle(day:HealthPlanDay){
   if(pm.length)return `PM · ${pm.join(" + ")}`;
   const target=skinReferenceTarget(day);
   if(day.skincare.evening.some(x=>x.startsWith("[DO] Small-area tolerance test:"))&&target!=="Moisture and reset")return target ? `PM target · ${target} (not active)` : "PM · Small-area test (not facial treatment)";
-  return target && target!=="Moisture and reset" ? `PM · ${target} pending` : "PM · Moisture and reset";
+  if(target && target!=="Moisture and reset"){
+    const notes=(day.skincare.other??[]).join(" ");
+    if(/exact formulation|exact label|directions missing/i.test(notes))return `PM · Recovery — ${target} label needed`;
+    return `PM · Recovery — ${target} not scheduled`;
+  }
+  return "PM · Moisture and reset";
 }
 
 function PlanDetail({ day, domain }: { day: HealthPlanDay; domain: HealthOwnerUpdateDomain }) {
@@ -163,6 +175,42 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
   }, [busy]);
 
   const day = days.find((item) => item.dateKey === selectedDateKey) ?? days[0] ?? null;
+
+  async function configureExactCare(preset:CarePreset, usage:"preserve"|"tolerated"|"untested") {
+    if(!window.confirm(`Confirm that you own the exact ${preset.brand} ${preset.name} product, it is in date, and ${preset.key==="azeclair"?"the label says Azeclair (not plain azelaic acid).":"the label matches the named formulation."} Existing product history is preserved only for the same bottle.`))return;
+    if(usage==="tolerated"&&!window.confirm("Confirm actual prior use without irritation on the intended area. Do not confirm for an untested product."))return;
+    setBusy("exact-care");setError("");setNotice("");
+    try {
+      const [inventory,history]=await Promise.all([getAllEditableProducts(),getHealthOwnerUpdates("skincare",100)]);
+      const candidates=inventory.filter(p=>!p.isArchived&&p.category==="skincare"&&preset.match.test([p.name,p.variant].join(" "))&&!/\b(?:cleanser|wash|peel|body|underarm|lotion)\b/i.test([p.name,p.variant].join(" ")));
+      if(candidates.length>1)throw new Error("Multiple matching products exist. Edit the actual bottle in Products rather than replacing an ambiguous inventory entry.");
+      const old=candidates[0];
+      if(old&&!window.confirm(`Update the existing entry ${productLabel(old)} to the confirmed exact label? Continue only for the same product, not a replacement or different concentration.`))return;
+      if(old&&(!["available","in_use","low"].includes(old.status)||old.sideEffectsObserved?.length||(old.expiresAt&&+new Date(old.expiresAt)<=Date.now())))throw new Error("This product is unavailable, expired or has a recorded side effect. Review it in Products before scheduling it.");
+      const prior=history.find(u=>/^Skin routine status:/i.test(u.update))?.update??"";
+      const condition=prior.match(/^Skin routine status:\s*face (calm|irritated)\s*;/i)?.[1];
+      if(!condition)throw new Error("Record your current facial condition once in the treatment history form below before applying a routine.");
+      const fields=Object.fromEntries(prior.split(";").slice(1).map(part=>{const i=part.indexOf(":");return i<0?["",""]:[part.slice(0,i).trim().toLowerCase(),part.slice(i+1).trim()];}));
+      const lists=Object.fromEntries(["tolerated","untested","paused"].map(k=>[k,String(fields[k]??"").split(",").map(x=>x.trim()).filter(Boolean)])) as Record<"tolerated"|"untested"|"paused",string[]>;
+      const aliases=old?productAliases(old):[];
+      const matchesOld=(v:string)=>aliases.includes(normalizeProductLabel(v));
+      const former=(["paused","untested","tolerated"] as const).find(k=>lists[k].some(matchesOld));
+      if(former==="paused")throw new Error("This product is recorded as paused. Keep that restriction and review the reaction before changing its treatment status.");
+      const next=usage==="preserve"?former:usage;
+      const payload={name:preset.name,brand:preset.brand,variant:"",category:"skincare" as const,subCategory:preset.subcategory};
+      const saved=old?await updateProduct(old._id,payload):await createProduct({...payload,status:"available",productType:"consumable"});
+      // Migrate only the same confirmed bottle's history; do not discard any other treatment.
+      for(const k of ["tolerated","untested","paused"] as const)lists[k]=lists[k].filter(v=>!matchesOld(v));
+      if(next)lists[next].push(productLabel(saved));
+      const report=`Skin routine status: face ${condition}; tolerated: ${lists.tolerated.join(", ")}; untested: ${lists.untested.join(", ")}; paused: ${lists.paused.join(", ")}; stable: ${fields.stable??""}`;
+      await createHealthOwnerUpdate("skincare",report,false);
+      const result=await repairSavedHealthCare("skincare");
+      setReadinessDiagnostics(result.repair?.skinReadiness??[]);setDays(result.days);setCoverage(result.coverage);setTreatmentOpen(false);
+      setNotice(`${productLabel(saved)} saved. ${result.repair?.changedDates.length??0} unlocked days updated without full AI generation. ${next==="tolerated"?"Existing treatment history is active.":"Check its introduction or readiness status below."}`);
+      await load();
+    }catch(e){setError(e instanceof Error?e.message:"Unable to configure exact product.");}
+    finally{setBusy("");}
+  }
 
   async function openTreatmentReadiness() {
     if(treatmentOpen){setTreatmentOpen(false);return;}
@@ -264,6 +312,7 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
     {notice ? <div role="status" className="rounded-xl border border-white/10 p-4 text-sm text-white/75">{notice}</div> : null}
     {error ? <div className="rounded-[18px] border border-red-400/20 bg-red-400/10 p-4 text-sm text-red-200">{error}</div> : null}
 
+    {domain === "skincare" ? <section className="rounded-xl border border-white/10 p-4 text-sm text-white/65"><p className="font-bold text-white/85">Add missing eye and acid treatments</p><p className="mt-1">Confirm the actual bottle once. Existing tolerance for the same product is retained, and saved skincare is updated locally without an AI request.</p>{exactCarePresets.map(p=><div key={p.key} className="mt-3 border-t border-white/10 pt-3"><p className="font-bold text-white/90">{p.brand} {p.name}</p><p className="text-xs text-[#C6FF32]">{p.slot}</p><p className="mt-1 text-xs">{p.detail}</p><div className="mt-2 flex flex-wrap gap-2"><button type="button" disabled={!!busy} onClick={()=>configureExactCare(p,"preserve")} className="rounded-lg border border-white/15 px-3 py-2 font-bold disabled:opacity-40">Confirm label &amp; keep history</button><button type="button" disabled={!!busy} onClick={()=>configureExactCare(p,"tolerated")} className="rounded-lg border border-white/15 px-3 py-2 font-bold disabled:opacity-40">Confirm label &amp; prior tolerated use</button><button type="button" disabled={!!busy} onClick={()=>configureExactCare(p,"untested")} className="rounded-lg border border-white/15 px-3 py-2 font-bold disabled:opacity-40">New product / introduce</button></div></div>)}</section>:null}
     {domain === "skincare" ? <div className="mt-3 rounded-xl border border-white/10 p-3 text-sm text-white/65"><p className="font-bold text-white/85">Face, eye and underarm treatment history</p><p className="mt-1">Confirm actual past use once. Products are scheduled by role, not forced into every routine. Mark a product tolerated only if you have actually used it without irritation on its intended area (face, eye contour or underarms). No daily re-entry is needed.</p><button type="button" disabled={!!busy} onClick={openTreatmentReadiness} className="mt-2 rounded-lg border border-white/15 px-3 py-2 font-bold text-[#C6FF32]">{treatmentOpen?"Close":"Confirm face, eye & underarm products"}</button>{treatmentOpen?<div className="mt-3 space-y-3">{treatmentProducts===null?<p>Loading owned treatments…</p>:!treatmentProducts.length?<p>No recognizable owned face, eye or underarm treatments found. Review the product inventory.</p>:<><label className="flex flex-wrap items-center gap-2">Current facial skin (not neck)<select value={faceState} onChange={e=>setFaceState(e.target.value as typeof faceState)} className="rounded-lg bg-black/40 p-2"><option value="">Select actual condition</option><option value="calm">Calm, no current irritation</option><option value="irritated">Currently irritated</option></select></label><button type="button" disabled={!!busy || faceState!=="calm"} onClick={()=>{if(window.confirm("Confirm only if you have personally used EVERY currently unknown listed product without irritation on its intended area. Products marked untested or paused will not change.")){setTreatmentStatus(old=>({...old,...Object.fromEntries(treatmentProducts.filter(p=>!p.sideEffectsObserved?.length&&(!old[p._id]||old[p._id]==="unknown")).map(p=>[p._id,"tolerated" as const]))}));}}} className="rounded-lg border border-white/15 px-3 py-2 text-xs font-bold text-[#C6FF32] disabled:opacity-40">Confirm all unknown products previously tolerated (only if true)</button>{treatmentProducts.map(p=><label key={p._id} className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2"><span>{productLabel(p)} <small className="block text-white/40">{treatmentArea(p)}</small></span><select disabled={!!p.sideEffectsObserved?.length} value={treatmentStatus[p._id]??"unknown"} onChange={e=>setTreatmentStatus(old=>({...old,[p._id]:e.target.value as TreatmentStatus}))} className="rounded-lg bg-black/40 p-2"><option value="unknown">Not sure</option><option value="tolerated">Used without irritation</option><option value="untested">Not used yet / needs test</option><option value="paused">Reaction or paused</option></select></label>)}<label className="flex gap-2"><input type="checkbox" checked={stableWeeks} onChange={e=>setStableWeeks(e.target.checked)}/> My facial routine has been stable for at least four weeks.</label><button type="button" disabled={!!busy||!faceState} onClick={saveTreatmentReadiness} className="rounded-lg bg-[#C6FF32] px-3 py-2 font-bold text-black disabled:opacity-40">Save history & apply rotation</button></>}</div>:null}</div> : null}
     <section className="rounded-[24px] border border-white/10 bg-white/[0.025] p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">

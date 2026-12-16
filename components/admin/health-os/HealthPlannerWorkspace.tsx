@@ -30,6 +30,9 @@ import {
   createHealthGoal,
   generateMissingHealthDays,
   rebuildFullHealthWindow,
+  getHealthQueueStatus,
+  type FullHealthRebuild,
+  type HealthQueueStatus,
   generateHealthStrategy,
   getHealthPhotoContentUrl,
   getHealthSourceReportContentUrl,
@@ -1180,6 +1183,44 @@ function DayCard({
 export function HealthPlannerWorkspace() {
   const [setup, setSetup] = useState<HealthPlannerSetup | null>(null);
   const [windowData, setWindowData] = useState<HealthPlanWindow | null>(null);
+  const [rebuildBatch,setRebuildBatch] = useState<FullHealthRebuild|null>(null);
+  const [queueStatus,setQueueStatus] = useState<HealthQueueStatus|null>(null);
+  const [queueError,setQueueError] = useState('');
+  const [rebuildReady,setRebuildReady] = useState(false);
+  const activeRebuild = Boolean(rebuildBatch && (!queueStatus || queueStatus.jobs.length !== rebuildBatch.jobs.length || queueStatus.jobs.some(j=>j.state==='queued'||j.state==='running')));
+  useEffect(()=>{
+    try{const saved=window.sessionStorage.getItem('hsakaa-health-full-rebuild-v12');if(saved){const parsed=JSON.parse(saved) as FullHealthRebuild;if(Array.isArray(parsed.jobs)&&parsed.jobs.length<=7)setRebuildBatch(parsed);}}
+    catch{/* storage may be unavailable */}finally{setRebuildReady(true);}
+  },[]);
+  // Single lightweight status request, never seven job requests plus a large plan payload.
+  // A persisted batch is resumed after refresh; polling stops when navigating away.
+  useEffect(()=>{
+    if(!rebuildReady)return;
+    let stopped=false;let timer:ReturnType<typeof setTimeout>|undefined;
+    let previousVersions='';const controller=new AbortController();
+    const ids=rebuildBatch?.jobs.map(j=>j.jobId)??[];
+    async function poll(){
+      if(stopped)return;
+      try{
+        const status=await getHealthQueueStatus(ids,controller.signal);
+        if(stopped)return;setQueueStatus(status);setQueueError('');
+        const signature=status.jobs.filter(j=>j.state==='completed').map(j=>`${j.jobId}:${j.savedVersion}`).sort().join(',');
+        if(rebuildBatch&&signature!==previousVersions){previousVersions=signature;const saved=await getHealthPlanWindow(7);if(!stopped)setWindowData(saved);}
+        if(rebuildBatch&&ids.length&&status.jobs.length===ids.length&&status.jobs.every(j=>j.state==='completed'||j.state==='failed')){
+          const saved=await getHealthPlanWindow(7);if(stopped)return;setWindowData(saved);
+          const done=status.jobs.filter(j=>j.state==='completed').length;
+          setNotice(`${done}/${ids.length} rebuilt days saved. ${rebuildBatch.protectedDates.length} protected dates kept.`);
+          const failures=status.jobs.filter(j=>j.state==='failed');if(failures.length)setError(failures.map(j=>`${j.dateKey}: ${j.error??'Generation failed'}`).join('; '));
+          try{window.sessionStorage.removeItem('hsakaa-health-full-rebuild-v12');}catch{}
+          setRebuildBatch(null);return;
+        }
+        if(rebuildBatch&&status.jobs.length<ids.length){setQueueError('Some tracked jobs are no longer retained. Inspect the queue and saved versions before rebuilding again.');try{window.sessionStorage.removeItem('hsakaa-health-full-rebuild-v12');}catch{}setRebuildBatch(null);return;}
+      }catch(e){if(!stopped)setQueueError(e instanceof Error?e.message:'Unable to load job status.');}
+      finally{if(!stopped)timer=setTimeout(poll,rebuildBatch?10_000:30_000);}
+    }
+    void poll();return()=>{stopped=true;controller.abort();if(timer)clearTimeout(timer);};
+  },[rebuildReady,rebuildBatch]);
+
   const [section, setSection] = useState<Section>("baseline");
   useEffect(() => {
     const openRequestedSection = () => { if (window.location.hash === "#photos") setSection("photos"); };
@@ -1242,11 +1283,11 @@ export function HealthPlannerWorkspace() {
   useEffect(() => {
     let cancelled = false;
     const timer = window.setInterval(() => {
-      if (busy || document.visibilityState === "hidden") return;
+      if (busy || activeRebuild || document.visibilityState === "hidden") return;
       void getHealthPlanWindow(7).then(value => { if (!cancelled) setWindowData(value); }).catch(() => undefined);
     }, 30_000);
     return () => { cancelled = true; window.clearInterval(timer); };
-  }, [busy]);
+  }, [busy, activeRebuild]);
 
   async function captureCurrentLocation() {
     setBusy(true);
@@ -3209,20 +3250,27 @@ export function HealthPlannerWorkspace() {
                   ? "7-day plan complete"
                   : `Generate ${windowData?.coverage.missingDays ?? 7} missing day${(windowData?.coverage.missingDays ?? 7) === 1 ? "" : "s"}`}
               </button>
-              <button type="button" disabled={busy || !setup?.readiness.planReady}
+              <button type="button" disabled={busy || activeRebuild || !setup?.readiness.planReady}
                 onClick={() => {
                   if(!window.confirm("Rebuild every unlocked date, including today and missing dates? All health modules on those dates will be regenerated. Completed, skipped and locked dates are preserved."))return;
                   setBusy(true);setError("");setNotice("Queuing all unlocked health dates…");
-                  void rebuildFullHealthWindow((window,done,total)=>{setWindowData(window);setNotice(`${done}/${total} full health days saved. Queued jobs continue on the backend.`);}).then(result=>{
-                    setWindowData(result.window);
-                    setNotice(`${result.done}/${result.total} full days saved. ${result.protectedDates.length} protected dates kept. ${result.pending?`${result.pending} still queued or running.`:""}`);
-                    if(result.failures.length)setError(result.failures.map(f=>`${f.dateKey}: ${f.error}`).join("; "));
+                  void rebuildFullHealthWindow().then(batch=>{
+                    if(!batch.jobs.length){setNotice(`No unlocked dates need rebuilding. ${batch.protectedDates.length} protected dates kept.`);return;}
+                    try{window.sessionStorage.setItem('hsakaa-health-full-rebuild-v12',JSON.stringify(batch));}catch{}
+                    setQueueStatus(null);setRebuildBatch(batch);setNotice('Rebuild queued. Existing saved days remain available.');
                   }).catch(error=>setError(error instanceof Error?error.message:"Full rebuild failed. Check queued jobs before retrying.")).finally(()=>setBusy(false));
                 }} className="inline-flex min-h-11 items-center gap-2 rounded-[14px] border border-white/15 px-4 text-sm font-black text-white/75 disabled:opacity-40">
                 <RefreshCw className="h-4 w-4" /> Rebuild full 7-day plan (all modules)
               </button>
             </div>
           </div>
+          {queueStatus ? <div className="mt-4 rounded-xl border border-white/10 bg-white/[0.025] p-3 text-sm text-white/75">
+            <p>Generation queue: {queueStatus.queued} queued · {queueStatus.running} running</p>
+            {rebuildBatch ? <p>Rebuild: {queueStatus.jobs.filter(j=>j.state==='completed').length}/{rebuildBatch.jobs.length} newly saved · {queueStatus.jobs.filter(j=>j.state==='failed').length} failed. Existing coverage is shown separately.</p> : null}
+            {queueStatus.queued>0&&queueStatus.running===0 ? <p className="mt-1 text-amber-200">{queueStatus.leases.length? 'Waiting for an active Health lease: '+queueStatus.leases.map(l=>`${l.key.split(':').pop()} until ${new Date(l.expiresAt).toLocaleTimeString()}`).join(', '):queueStatus.next?.nextRunAt&&Date.parse(queueStatus.next.nextRunAt)>Date.now()?`Retry scheduled at ${new Date(queueStatus.next.nextRunAt).toLocaleTimeString()}`:'No running job and no active lease. Check backend worker/cron logs if this persists.'}</p>:null}
+            {queueStatus.jobs.map(j=><p key={j.jobId??j.dateKey} className="mt-1">{j.dateKey} · {j.state}{j.stage&&j.state==='running'?` (${j.stage})`:''}{j.savedVersion?` · v${j.savedVersion}`:''}{j.error?` · ${j.error}`:''}</p>)}
+            {queueError?<p className="mt-1 text-amber-200">{queueError}</p>:null}
+          </div>:queueError?<p className="mt-2 text-sm text-amber-200">{queueError}</p>:null}
           {windowData?.automation ? <div className="mt-4 rounded-xl border border-white/10 bg-white/[0.025] p-3 text-sm text-white/65">
             <p>Next-day buffer: {windowData.automation.bufferDate} · {windowData.automation.bufferReady ? "Saved" : "Not yet saved"} · {windowData.automation.queued} queued · {windowData.automation.running} running</p>
             {windowData.automation.latestFailure ? <p className="mt-1 text-amber-200">Latest generation failure ({windowData.automation.latestFailure.dateKey}): {windowData.automation.latestFailure.error || "Check backend logs."}</p> : null}
