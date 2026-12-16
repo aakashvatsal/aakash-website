@@ -326,6 +326,7 @@ export type HealthPlanWindow = {
   };
   latestGeneratedAt?: string | null;
   days: HealthPlanDay[];
+  repair?: { changedDates: string[]; repairedSteps: number; eligibleDays: number };
   generation?: { generated: number; skipped?: string; reason?: string; dateKeys?: string[]; error?: string };
 };
 
@@ -450,6 +451,7 @@ export type HealthProgressSummary = {
 };
 
 export type HealthOwnerUpdate = {
+  generation?: HealthPlanWindow["generation"];
   _id: string;
   domain: HealthOwnerUpdateDomain;
   update: string;

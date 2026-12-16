@@ -13,6 +13,8 @@ import {
   createHealthOwnerUpdate,
   getHealthOwnerUpdates,
   getHealthPlanWindow,
+  repairSavedHealthCare,
+  regenerateHealthPlanDay,
 } from "@/lib/api/health-planner";
 import type {
   HealthOwnerUpdate,
@@ -95,6 +97,7 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
   const [busy, setBusy] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true); setError("");
@@ -120,14 +123,35 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
     setBusy("update");
     setError("");
     try {
-      await createHealthOwnerUpdate(domain, text.trim(), true);
+      setNotice("");
+      const saved = await createHealthOwnerUpdate(domain, text.trim(), true);
       setText("");
       await load();
+      const g = saved.generation;
+      if (!g || g.skipped || g.error || !g.generated) setNotice(`Feedback saved, but plan refresh was not completed: ${g?.error || g?.skipped || "no days changed (locked, completed or unavailable)."}`);
+      else setNotice(`Feedback saved. ${g.generated} day(s) refreshed${g.dateKeys?.includes(selectedDateKey) ? "; selected day updated" : "; selected day unchanged"}.`);
     } catch (value) {
       setError(value instanceof Error ? value.message : "Unable to apply update.");
     } finally {
       setBusy("");
     }
+  }
+
+  async function repairCare() {
+    setBusy("repair"); setError(""); setNotice("");
+    try {
+      const result = await repairSavedHealthCare();
+      setDays(result.days); setCoverage(result.coverage);
+      setNotice(result.repair?.repairedSteps ? `Repaired ${result.repair.repairedSteps} generic care reviews across ${result.repair.changedDates.length} saved days. Other routines were preserved.` : "No repairable generic reviews matched eligible saved products. Check inventory status or regenerate the selected day.");
+    } catch (e) {setError(e instanceof Error ? e.message : "Unable to repair care routines.");}
+    finally {setBusy("");}
+  }
+  async function regenerateSelected() {
+    if (!day) return;
+    setBusy("regenerate"); setError(""); setNotice("");
+    try {const result=await regenerateHealthPlanDay(day.dateKey);setDays(result.days);setCoverage(result.coverage);setNotice(`Regenerated ${day.dateKey}.`);}
+    catch(e){setError(e instanceof Error?e.message:"Unable to regenerate day.");}
+    finally {setBusy("");}
   }
 
   return <div className="space-y-5">
@@ -137,6 +161,7 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
     <DomainProducts key={`products:${domain}`} domain={domain} />
     {["skincare", "haircare", "intimate_care"].includes(domain) ? <section className="rounded-[20px] border border-white/10 p-4 text-sm text-white/60">Follow the ordered [OWNED] and [DO] routine. Pending purchases and reviews are separated from daily actions. Report irritation or a product change in Products or Tell HSAKAA what changed.</section> : null}
     {domain === "diet" ? <section className="rounded-[20px] border border-white/10 p-4 text-sm text-white/60">Nutrition uses your saved goals, dietary constraints and available report evidence. <Link href="/admin/health/plan" className="font-bold text-[#C6FF32]">Upload existing medical reports (Photos / reports tab)</Link> or <Link href="/admin/health/attention" className="font-bold text-[#C6FF32]">check what is missing</Link>. No new lab tests are required by this prompt.</section> : null}
+    {notice ? <div role="status" className="rounded-xl border border-white/10 p-4 text-sm text-white/75">{notice}</div> : null}
     {error ? <div className="rounded-[18px] border border-red-400/20 bg-red-400/10 p-4 text-sm text-red-200">{error}</div> : null}
 
     <section className="rounded-[24px] border border-white/10 bg-white/[0.025] p-5 sm:p-6">
@@ -156,6 +181,7 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
       {!days.length ? <p className="mt-4 rounded-[16px] border border-dashed border-white/10 p-5 text-sm text-white/35">{loading ? "Loading saved Health plan…" : "No saved Health plan yet. Check AI Plan readiness or use the scheduled planner."}</p> : null}
     </section>
 
+    {(["skincare","haircare"].includes(domain)) ? <div className="flex flex-wrap items-center gap-3"><button disabled={!!busy} onClick={repairCare} className="rounded-xl bg-[#C6FF32] px-4 py-2 text-sm font-black text-black disabled:opacity-40">{busy==="repair"?"Repairing…":"Repair saved care routines"}</button><button disabled={!!busy || !day || day.lockedByOwner || day.status!=="planned"} onClick={regenerateSelected} className="rounded-xl border border-white/10 px-4 py-2 text-sm font-bold disabled:opacity-40">{busy==="regenerate"?"Regenerating…":"Regenerate selected day"}</button>{day?<span className="text-xs text-white/50">Plan version {day.version} · AI generated {new Date(day.generatedAt).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})}</span>:null}</div>:null}
     {day ? <section className="rounded-[24px] border border-white/10 bg-white/[0.025] p-5 sm:p-6"><div className="mb-5"><p className="text-xs font-black uppercase tracking-[0.14em] text-white/30">AI plan · {day.dateKey}{day.dateKey === todayDateKey ? " · Today" : ""}</p><h3 className="mt-2 text-xl font-black">{day.focus}</h3><p className="mt-2 text-sm leading-6 text-white/45">{day.rationale}</p></div><PlanDetail day={day} domain={domain} /></section> : null}
 
     <section className="rounded-[24px] border border-white/10 bg-white/[0.025] p-5 sm:p-6"><h3 className="text-lg font-black">Tell HSAKAA what changed</h3><p className="mt-1 text-sm leading-6 text-white/40">Examples: “I changed this product”, “this meal is hard to follow”, “my doctor changed the timing”, “this routine irritated me”. Your update is remembered and refreshes the rolling plan. Medication and medically significant dose changes remain owner/clinician-led.</p><textarea value={text} onChange={(event) => setText(event.target.value)} rows={4} placeholder={`Update ${title.toLowerCase()}…`} className="mt-4 w-full rounded-[16px] border border-white/10 bg-black/20 px-4 py-3 text-sm text-white outline-none placeholder:text-white/20 focus:border-[#C6FF32]/40" /><button disabled={busy === "update" || !text.trim()} onClick={sendUpdate} className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-[14px] bg-[#C6FF32] px-4 text-sm font-black text-[#030608] disabled:opacity-40">{busy === "update" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}Apply update</button>{updates.length ? <div className="mt-5 border-t border-white/10 pt-4"><p className="text-xs font-black uppercase tracking-[0.14em] text-white/25">Recent updates</p><div className="mt-2 space-y-2">{updates.map((item) => <div key={item._id} className="rounded-[14px] bg-white/[0.025] px-4 py-3 text-sm leading-6 text-white/45">{item.update}</div>)}</div></div> : null}</section>

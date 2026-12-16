@@ -315,6 +315,10 @@ export async function generateMissingHealthDays(onProgress?: (window: HealthPlan
   return { window, generated: [...initial].filter(key => window.days.some(day => day.dateKey === key)).length, active: false };
 }
 
+export function repairSavedHealthCare() {
+  return request<HealthPlanWindow>("/repair-care", {method:"POST"}, "Unable to repair saved care routines.");
+}
+
 export function regenerateHealthPlanDay(dateKey: string) {
   return request<HealthPlanWindow>(
     `/days/${encodeURIComponent(dateKey)}/regenerate`,
