@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 const root = "/api/admin/backend/hsakaa/private/career";
 type CareerSource = "jsearch" | "himalayas" | "jooble";
 type CareerProfile = {
@@ -127,15 +127,74 @@ const empty = {
   facts: "",
   verified: false,
 };
-function download(text: string, name: string) {
-  const url = URL.createObjectURL(
-    new Blob([text], { type: "text/plain;charset=utf-8" }),
-  );
+function downloadBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
+  document.body.appendChild(a);
   a.click();
+  a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function download(text: string, name: string) {
+  downloadBlob(new Blob([text], { type: "text/plain;charset=utf-8" }), name);
+}
+async function downloadPdf(id: string) {
+  const response = await fetch(`${root}/applications/${encodeURIComponent(id)}/resume.pdf`, {
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new Error(typeof data?.message === "string" ? data.message : `PDF download failed (${response.status})`);
+  }
+  if (!response.headers.get("content-type")?.includes("application/pdf")) {
+    throw new Error("The server did not return a PDF. Refresh and try again.");
+  }
+  downloadBlob(await response.blob(), "career-tailored-cv.pdf");
+}
+
+// Native modal is displayed in the browser's top layer, above the admin
+// navigation, and restores focus when closed. Only the review body scrolls.
+function DraftReviewDialog({ children, title, error, onClose, closingDisabled }: {
+  children: React.ReactNode;
+  title: string;
+  error: string;
+  onClose: () => void;
+  closingDisabled: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    dialog.showModal();
+    return () => { if (dialog.open) dialog.close(); };
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="career-draft-review-title"
+      className="fixed inset-0 m-auto w-[calc(100%_-_1.5rem)] max-w-4xl max-h-[calc(100dvh_-_1.5rem)] overflow-hidden rounded-2xl border border-white/20 bg-[#0b1512] p-0 text-white shadow-2xl backdrop:bg-black/75"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!closingDisabled) onClose();
+      }}
+    >
+      <div className="flex max-h-[calc(100dvh_-_1.5rem)] min-h-0 flex-col">
+        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-white/15 p-4 sm:p-5">
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-[var(--primary)]">Application draft</p>
+            <h2 id="career-draft-review-title" className="mt-1 max-h-28 overflow-y-auto break-words text-lg font-semibold">{title}</h2>
+          </div>
+          <button type="button" className={secondary + " shrink-0"} disabled={closingDisabled} onClick={onClose}>Close</button>
+        </header>
+        {error && <div role="alert" className="mx-4 mt-3 max-h-32 shrink-0 overflow-y-auto rounded-lg border border-red-500/60 p-3 text-sm">{error}</div>}
+        <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-5">
+          {children}
+        </div>
+      </div>
+    </dialog>
+  );
 }
 export default function CareerPage() {
   const [data, setData] = useState<CareerOverview | null>(null),
@@ -152,6 +211,9 @@ export default function CareerPage() {
   const load = useCallback(async () => {
     const d = await api<CareerOverview>();
     setData(d);
+    setReview((current) => current
+      ? d.applications.find((application) => application._id === current._id) ?? current
+      : null);
     return d;
   }, []);
   useEffect(() => {
@@ -197,11 +259,18 @@ export default function CareerPage() {
     settings = data?.settings;
   const integrationCheck = data?.integrationCheck;
   const openReview = (a: CareerApplication) => {
+    setError("");
+    setNotice("");
     setReview(a);
     setResume("");
     setConsent(false);
     setEligible(false);
   };
+  const reviewBlockers = review && settings ? [
+    !settings.live ? "Live Tsenta initiation is disabled." : "",
+    review.score < settings.minMatch ? `AI relevance is below the configured ${settings.minMatch}/100 threshold. Use the original listing if appropriate.` : "",
+    !resume.trim() && !(review.pdfAvailable && settings.generatedPdfSharing) ? "Provide a reviewed PDF URL or configure generated PDF sharing." : "",
+  ].filter(Boolean) : [];
   return (
     <main className="space-y-6 text-inherit">
       <header>
@@ -313,6 +382,10 @@ export default function CareerPage() {
             >
               Refresh
             </button>
+            {" "}
+            <button className={secondary} onClick={() => setTab("Applications")}>
+              Review applications ({apps.length})
+            </button>
           </section>
         </>
       )}
@@ -421,79 +494,82 @@ export default function CareerPage() {
           </div>
           {jobs
             .filter((j) => showAll || j.eligible)
-            .map((j) => (
-              <article className={panel} key={j._id}>
-                <div className="flex flex-wrap justify-between gap-2">
-                  <div>
-                    <h2 className="font-semibold">{j.title}</h2>
-                    <p className="text-sm opacity-75">
-                      {j.company} · {j.location || "Location unknown"} ·{" "}
-                      {j.type || "Type unknown"}
-                    </p>
+            .map((j) => {
+              const existing = apps.find((a) => a.jobId === j._id || a._id === j._id);
+              return (
+                <article className={panel} key={j._id}>
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <div>
+                      <h2 className="font-semibold">{j.title}</h2>
+                      <p className="text-sm opacity-75">
+                        {j.company} · {j.location || "Location unknown"} ·{" "}
+                        {j.type || "Type unknown"}
+                      </p>
+                    </div>
+                    <span className="text-sm">
+                      {j.eligible
+                        ? `Initial relevance ${j.score}/100`
+                        : "Filtered"}
+                    </span>
                   </div>
-                  <span className="text-sm">
-                    {j.eligible
-                      ? `Initial relevance ${j.score}/100`
-                      : "Filtered"}
-                  </span>
-                </div>
-                <p className="text-sm">
-                  {j.salary || "Pay not disclosed"} · {j.geography}
-                </p>
-                <p className="text-sm opacity-75">{j.reason}</p>
-                <details>
-                  <summary className="cursor-pointer text-sm">
-                    Job description
-                  </summary>
-                  <div className="whitespace-pre-wrap break-words text-sm mt-2">
-                    {j.description}
-                  </div>
-                </details>
-                <div className="flex flex-wrap gap-2 items-center">
-                  <a
-                    className="underline text-sm"
-                    href={j.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Original application ·{" "}
-                    {j.source === "himalayas" ? "Himalayas" : j.source}
-                  </a>
-                  {j.source === "himalayas" && (
+                  <p className="text-sm">
+                    {j.salary || "Pay not disclosed"} · {j.geography}
+                  </p>
+                  <p className="text-sm opacity-75">{j.reason}</p>
+                  <details>
+                    <summary className="cursor-pointer text-sm">
+                      Job description
+                    </summary>
+                    <div className="whitespace-pre-wrap break-words text-sm mt-2">
+                      {j.description}
+                    </div>
+                  </details>
+                  <div className="flex flex-wrap gap-2 items-center">
                     <a
-                      href="https://himalayas.app"
+                      className="underline text-sm"
+                      href={j.url}
                       target="_blank"
-                      rel="noreferrer"
-                      className="underline text-xs"
+                      rel="noopener noreferrer"
                     >
-                      Source: Himalayas
+                      Original application ·{" "}
+                      {j.source === "himalayas" ? "Himalayas" : j.source}
                     </a>
-                  )}
-                  <button
-                    className={secondary}
-                    disabled={
-                      !!busy ||
-                      !j.eligible ||
-                      apps.some((a) => a.jobId === j._id)
-                    }
-                    onClick={() =>
-                      void run("Tailored draft", async () => {
-                        const a = await api<CareerApplication>(
-                          `/opportunities/${j._id}/draft`,
-                          "POST",
-                        );
-                        openReview(a);
-                        setTab("Applications");
-                      })
-                    }
-                  >
-                    {apps.some((a) => a.jobId === j._id)
-                      ? "Draft exists"
-                      : "Prepare tailored draft"}
-                  </button>
-                </div>
-              </article>
-            ))}
+                    {j.source === "himalayas" && (
+                      <a
+                        href="https://himalayas.app"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline text-xs"
+                      >
+                        Source: Himalayas
+                      </a>
+                    )}
+                    <button
+                      className={secondary}
+                      disabled={
+                        !!busy || (!existing && !j.eligible)
+                      }
+                      onClick={() => {
+                        if (existing) {
+                          openReview(existing);
+                          return;
+                        }
+                        void run("Tailored draft", async () => {
+                          const a = await api<CareerApplication>(
+                            `/opportunities/${j._id}/draft`,
+                            "POST",
+                          );
+                          openReview(a);
+                          setTab("Applications");
+                        });
+                      }}
+                    >
+                      {existing ? "Review draft" : "Prepare tailored draft"}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
           {!jobs.length && (
             <p className="opacity-75 text-sm">
               No discoveries yet. Run discovery in Integrations or here.
@@ -503,6 +579,12 @@ export default function CareerPage() {
       )}
       {tab === "Applications" && (
         <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold">Saved applications ({apps.length})</h2>
+            <button className={secondary} disabled={!!busy} onClick={() => void run("Refresh", load)}>
+              {busy === "Refresh" ? "Refreshing…" : "Refresh drafts"}
+            </button>
+          </div>
           {apps.map((a) => (
             <article className={panel} key={a._id}>
               <h2 className="font-semibold">
@@ -514,7 +596,7 @@ export default function CareerPage() {
               </p>
               <p className="text-sm opacity-75">{a.reason}</p>
               <div className="flex flex-wrap gap-2">
-                <button className={secondary} onClick={() => openReview(a)}>
+                <button className={button} disabled={!!busy} onClick={() => openReview(a)}>
                   Review draft
                 </button>
                 {a.providerId && (
@@ -546,122 +628,6 @@ export default function CareerPage() {
               No drafts yet. Save your profile, discover jobs and prepare a
               draft.
             </p>
-          )}
-          {review && (
-            <article className={panel}>
-              <div className="flex justify-between">
-                <h2 className="font-semibold">
-                  Review: {review.title} · {review.company}
-                </h2>
-                <button className={secondary} onClick={() => setReview(null)}>
-                  Close
-                </button>
-              </div>
-              <h3 className="text-sm font-semibold">Tailored CV content</h3>
-              <pre className="whitespace-pre-wrap break-words text-sm border border-current/15 p-3 rounded-lg">
-                {review.cv}
-              </pre>
-              <button
-                className={secondary}
-                onClick={() => download(review.cv, "career-tailored-cv.txt")}
-              >
-                Download CV text
-              </button>
-              {review.pdfAvailable && (
-                <a
-                  className={secondary + " inline-block ml-2"}
-                  href={`${root}/applications/${review._id}/resume.pdf`}
-                >
-                  Download ATS PDF
-                </a>
-              )}
-              <h3 className="text-sm font-semibold">Cover letter draft</h3>
-              <pre className="whitespace-pre-wrap break-words text-sm border border-current/15 p-3 rounded-lg">
-                {review.coverLetter}
-              </pre>
-              <button
-                className={secondary}
-                onClick={() =>
-                  download(review.coverLetter, "career-cover-letter.txt")
-                }
-              >
-                Download cover letter
-              </button>
-              {review.source === "jsearch" && review.state === "draft" && (
-                <div className="space-y-3 border-t border-current/15 pt-3">
-                  <p className="text-sm">
-                    Live initiation is {settings?.live ? "enabled" : "disabled"}
-                    . Verify this is a direct employer listing, Review the
-                    generated PDF. You may use its expiring backend link if
-                    configured, or supply your own reviewed PDF URL. Tsenta may
-                    contact the employer during setup; final form review is
-                    requested in Tsenta.
-                  </p>
-                  <label className="block text-sm">
-                    Reviewed PDF URL (optional when generated PDF sharing is
-                    configured)
-                    <input
-                      className={inputClass}
-                      value={resume}
-                      onChange={(e) => setResume(e.target.value)}
-                      placeholder="https://…"
-                    />
-                  </label>
-                  <label className="flex gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={eligible}
-                      onChange={(e) => setEligible(e.target.checked)}
-                    />
-                    I verified the employer, India eligibility, hours,
-                    compensation, and conflicts.
-                  </label>
-                  <label className="flex gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={consent}
-                      onChange={(e) => setConsent(e.target.checked)}
-                    />
-                    I authorize Tsenta to process my application and CV for this
-                    specific employer.
-                  </label>
-                  <button
-                    className={button}
-                    disabled={
-                      !!busy ||
-                      !settings?.live ||
-                      review.score < settings.minMatch ||
-                      (!resume &&
-                        !(
-                          review.pdfAvailable && settings?.generatedPdfSharing
-                        )) ||
-                      !eligible ||
-                      !consent
-                    }
-                    onClick={() =>
-                      void run("Tsenta initiation", async () => {
-                        await api(`/applications/${review._id}/start`, "POST", {
-                          resumeUrl: resume,
-                          consent,
-                          eligibilityConfirmed: eligible,
-                        });
-                        setReview(null);
-                      })
-                    }
-                  >
-                    Start application for review
-                  </button>
-                </div>
-              )}
-              <a
-                className="underline text-sm block"
-                href="https://enterprise.tsenta.com"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Review employer form and approve in Tsenta dashboard
-              </a>
-            </article>
           )}
         </section>
       )}
@@ -738,6 +704,132 @@ export default function CareerPage() {
             {!runs.length && <p className="text-sm">No runs recorded.</p>}
           </div>
         </section>
+      )}
+      {review && (
+        <DraftReviewDialog
+          key={review._id}
+          title={`${review.title} · ${review.company}`}
+          error={error}
+          onClose={() => setReview(null)}
+          closingDisabled={busy === "Tsenta initiation"}
+        >
+          <p className="text-sm opacity-80">{review.state} · AI relevance {review.score}/100 · {review.providerStatus || "Not submitted"}</p>
+          {review.reason && <p className="text-sm opacity-80">{review.reason}</p>}
+          <a className="underline text-sm block" href={review.url} target="_blank" rel="noreferrer">Open original listing</a>
+          <h3 className="text-sm font-semibold">Tailored CV content</h3>
+          <pre className="whitespace-pre-wrap break-words text-sm border border-current/15 p-3 rounded-lg">
+            {review.cv || "No CV text was saved for this application."}
+          </pre>
+          <button
+            className={secondary}
+            disabled={!review.cv?.trim()}
+            onClick={() => download(review.cv, "career-tailored-cv.txt")}
+          >
+            Download CV text
+          </button>
+          {review.pdfAvailable ? (
+            <button
+              className={secondary + " ml-2"}
+              disabled={!!busy}
+              onClick={() => {
+                setError("");
+                setBusy("PDF download");
+                void downloadPdf(review._id)
+                  .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+                  .finally(() => setBusy(""));
+              }}
+            >
+              {busy === "PDF download" ? "Downloading…" : "Download ATS PDF"}
+            </button>
+          ) : <p className="text-xs opacity-70">PDF unavailable for this draft. You can still download the CV text.</p>}
+          <h3 className="text-sm font-semibold">Cover letter draft</h3>
+          <pre className="whitespace-pre-wrap break-words text-sm border border-current/15 p-3 rounded-lg">
+            {review.coverLetter || "No cover letter was saved for this application."}
+          </pre>
+          <button
+            className={secondary}
+            disabled={!review.coverLetter?.trim()}
+            onClick={() =>
+              download(review.coverLetter, "career-cover-letter.txt")
+            }
+          >
+            Download cover letter
+          </button>
+          {review.source === "jsearch" && review.state === "draft" && (
+            <div className="space-y-3 border-t border-current/15 pt-3">
+              <p className="text-sm">
+                Live initiation is {settings?.live ? "enabled" : "disabled"}
+                . Verify this is a direct employer listing, review the
+                generated PDF. You may use its expiring backend link if
+                configured, or supply your own reviewed PDF URL. Tsenta may
+                contact the employer during setup; final form review is
+                requested in Tsenta.
+              </p>
+              <label className="block text-sm">
+                Reviewed PDF URL (optional when generated PDF sharing is
+                configured)
+                <input
+                  className={inputClass}
+                  value={resume}
+                  onChange={(e) => setResume(e.target.value)}
+                  placeholder="https://…"
+                />
+              </label>
+              <label className="flex gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={eligible}
+                  onChange={(e) => setEligible(e.target.checked)}
+                />
+                I verified the employer, India eligibility, hours,
+                compensation, and conflicts.
+              </label>
+              <label className="flex gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={consent}
+                  onChange={(e) => setConsent(e.target.checked)}
+                />
+                I authorize Tsenta to process my application and CV for this
+                specific employer.
+              </label>
+              {reviewBlockers.length > 0 && (
+                <ul className="list-disc space-y-1 pl-5 text-xs text-amber-300">
+                  {reviewBlockers.map((reason) => <li key={reason}>{reason}</li>)}
+                </ul>
+              )}
+              <button
+                className={button}
+                disabled={!!busy || !settings?.live || reviewBlockers.length > 0 || !eligible || !consent || !review.cv?.trim()}
+                onClick={() =>
+                  void run("Tsenta initiation", async () => {
+                    await api(`/applications/${review._id}/start`, "POST", {
+                      resumeUrl: resume,
+                      consent,
+                      eligibilityConfirmed: eligible,
+                    });
+                    setReview(null);
+                  })
+                }
+              >
+                Start application for review
+              </button>
+            </div>
+          )}
+          {review.source !== "jsearch" && (
+            <p className="text-sm opacity-80">Apply through the original listing after reviewing your CV and cover letter.</p>
+          )}
+          {review.source === "jsearch" && review.state !== "draft" && (
+            <a
+              className="underline text-sm block"
+              href="https://enterprise.tsenta.com"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Review employer form and approve in Tsenta dashboard
+            </a>
+          )}
+        </DraftReviewDialog>
       )}
     </main>
   );
