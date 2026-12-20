@@ -6,6 +6,7 @@ import {
   Bot,
   Brain,
   Building2,
+  BriefcaseBusiness,
   CheckSquare2,
   Clock3,
   FlaskConical,
@@ -126,6 +127,7 @@ export const navigation: NavigationItem[] = [
       },
     ],
   },
+  { title: "Career Studio", href: "/admin/career", icon: BriefcaseBusiness },
   { title: "Wealth Studio", href: "/admin/wealth", icon: TrendingUp },
   {
     title: "Media Studio",
