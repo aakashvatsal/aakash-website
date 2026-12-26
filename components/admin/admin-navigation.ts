@@ -128,6 +128,7 @@ export const navigation: NavigationItem[] = [
     ],
   },
   { title: "Career Studio", href: "/admin/career", icon: BriefcaseBusiness },
+  { title: "Opportunity Studio", href: "/admin/opportunities", icon: FlaskConical },
   { title: "Wealth Studio", href: "/admin/wealth", icon: TrendingUp },
   {
     title: "Media Studio",
