@@ -106,7 +106,8 @@ export type HobbyReview = {
   periodStart: string;
   periodEnd: string;
   stageKey?: string;
-  metrics: {
+  // Older saved/projected reviews can omit some or all verified metrics.
+  metrics?: Partial<{
     practiceMinutes: number;
     sessions: number;
     targetMinutes: number;
@@ -116,7 +117,7 @@ export type HobbyReview = {
     averageDifficulty?: number;
     averageEnjoyment?: number;
     evidenceCount: number;
-  };
+  }> | null;
   summary: string;
   wins: string[];
   stuckPoints: string[];

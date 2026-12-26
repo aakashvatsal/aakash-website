@@ -14,7 +14,7 @@ export type StudioPost = {
 };
 export type StudioOverview = {
   today:string;through:string;activeSeriesCount:number;seriesReady:boolean;minActive:number;maxActive:number;missingRequiredChannels?:string[];
-  days:Array<{date:string;status:string;error?:string|null;posts:StudioPost[];
+  days:Array<{date:string;status:string;error?:string|null;posts:StudioPost[];editorialCalendar?:StudioEditorialCalendar;calendarNeedsRefresh?:boolean;
     usage?:{calls:number;inputTokens:number;outputTokens:number;reasoningTokens:number;outputReserved:number;maxCalls:number;maxOutputBudget:number};
     counts:{total:number;ready:number;needsInput:number;needsReview:number;written?:number;writingFailed?:number}}>;
 };
@@ -55,4 +55,17 @@ export async function studioRequest<T>(path:string,method='GET',body?:unknown):P
 export type StudioGenerationJob = {
   id:string;targetId?:string;mode:'fill'|'rewrite';dates:string[];status:'running'|'finished';currentDate:string|null;
   results:Array<{date:string;status:string;total?:number;ready?:number;written?:number;unfinished?:number;retained?:number;archived?:number;newDrafts?:number;creativePassed?:number;error?:string}>;
+};
+
+export type LifeEventKind = 'occasion'|'holiday'|'travel';
+export type TravelCategory = 'business'|'leisure'|'romantic'|'family'|'adventure'|'other';
+export type LifeCalendarEvent = {
+  id:string;title:string;kind:LifeEventKind;startDate:string;endDate:string;
+  category?:TravelCategory;destination?:string;notes?:string;publicTheme?:string;contentMode:'theme'|'private';
+  source:'automatic'|'personal';sourceUrl?:string;tentative?:boolean;replaces?:string;
+};
+export type LifeCalendar = {from:string;to:string;movableCalendarYear:number;events:LifeCalendarEvent[]};
+export type StudioEditorialCalendar = {
+  occasions:Array<{title:string;date:string;phase:'on_day'|'upcoming';tentative:boolean}>;
+  travelThemes:TravelCategory[];publicThemes:string[];timeAway:boolean;holidayTheme:boolean;
 };

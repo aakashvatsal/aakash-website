@@ -82,91 +82,57 @@ export type CreateNowStatusPayload = {
   isActive?: boolean;
 };
 
-type NowItemResponse =
-  | NowStatus
-  | {
-      data: NowStatus;
-    };
-
-async function parseError(
-  response: Response,
-) {
+async function parseError(response: Response): Promise<string> {
   try {
-    const body =
-      await response.json();
-
-    if (
-      typeof body?.message ===
-      "string"
-    ) {
-      return body.message;
-    }
-
-    if (
-      Array.isArray(
-        body?.message,
-      )
-    ) {
-      return body.message.join(
-        ", ",
-      );
-    }
-
-    if (
-      typeof body?.error ===
-      "string"
-    ) {
-      return body.error;
-    }
+    const body = await response.json();
+    if (typeof body?.message === "string") return body.message;
+    if (Array.isArray(body?.message)) return body.message.join(", ");
+    if (typeof body?.error === "string") return body.error;
   } catch {
-    // Ignore response parsing errors.
+    // A proxy/backend may send HTML or no body on failure.
   }
-
-  return "Something went wrong.";
+  return `Now API request failed (HTTP ${response.status}).`;
 }
 
-async function parseNowResponse(
-  response: Response,
-): Promise<NowStatus> {
-  const result =
-    (await response.json()) as NowItemResponse;
-
-  return "data" in result
-    ? result.data
-    : result;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export async function getNowStatus(): Promise<
-  NowStatus | null
-> {
-  const response =
-    await fetch(
-      `${API_BASE}/now/current`,
-      {
-        method: "GET",
-
-        cache: "no-store",
-        headers: getAdminBackendHeaders(),
-      },
-    );
-
-  if (
-    response.status === 404
-  ) {
-    return null;
+/** Nest can return HTTP 200 with an empty body for a null current status. */
+async function parseNowResponse(response: Response, allowEmpty: true): Promise<NowStatus | null>;
+async function parseNowResponse(response: Response, allowEmpty: false): Promise<NowStatus>;
+async function parseNowResponse(response: Response, allowEmpty: boolean): Promise<NowStatus | null> {
+  const text = await response.text();
+  const noStatus = () => {
+    if (allowEmpty) return null;
+    throw new Error("The Now API returned no saved status. Refresh the page before retrying to avoid creating it twice.");
+  };
+  if (!text.trim()) return noStatus();
+  let payload: unknown;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    throw new Error(`Now API returned invalid JSON (HTTP ${response.status}). ${allowEmpty ? "Check the backend connection." : "The update may have succeeded; refresh before retrying."}`);
   }
-
-  if (!response.ok) {
-    throw new Error(
-      await parseError(
-        response,
-      ),
-    );
+  const status = isRecord(payload) && "data" in payload ? payload.data : payload;
+  if (status === null) return noStatus();
+  if (!isRecord(status) || typeof status._id !== "string" || !status._id.trim() ||
+      typeof status.activity !== "string" || typeof status.activityType !== "string") {
+    throw new Error(`Now API returned an incomplete status (HTTP ${response.status}). ${allowEmpty ? "Check that the frontend and backend use matching versions." : "The update may have succeeded; refresh before retrying."}`);
   }
+  // A legacy document without a tags array must still be editable.
+  return { ...status, tags: Array.isArray(status.tags) ? status.tags.filter((tag): tag is string => typeof tag === "string") : [] } as unknown as NowStatus;
+}
 
-  return parseNowResponse(
-    response,
-  );
+export async function getNowStatus(): Promise<NowStatus | null> {
+  const response = await fetch(`${API_BASE}/now/current`, {
+    method: "GET",
+    cache: "no-store",
+    headers: getAdminBackendHeaders(),
+  });
+  if (response.status === 404 || response.status === 204) return null;
+  if (!response.ok) throw new Error(await parseError(response));
+  return parseNowResponse(response, true);
 }
 
 export async function createNowStatus(
@@ -200,9 +166,7 @@ export async function createNowStatus(
     );
   }
 
-  return parseNowResponse(
-    response,
-  );
+  return parseNowResponse(response, false);
 }
 
 export async function deleteNowStatus(

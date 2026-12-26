@@ -33,6 +33,9 @@ async function readResponse<T>(response: Response, fallback: string): Promise<T>
     throw new Error(message);
   }
 
+  if (payload === null) {
+    throw new Error(`${fallback} The backend returned an empty or invalid JSON response (HTTP ${response.status}).`);
+  }
   return payload as T;
 }
 
@@ -52,7 +55,12 @@ export async function getHobbiesOverview(): Promise<HobbiesOverview> {
     cache: "no-store",
     headers: getAdminBackendHeaders(),
   });
-  return readResponse(response, "Unable to load Hobbies.");
+  const overview = await readResponse<HobbiesOverview>(response, "Unable to load Hobbies.");
+  if (!overview || !Array.isArray(overview.active) || !Array.isArray(overview.backlog) ||
+      !overview.season || !overview.learningLoad || !overview.nextHobby) {
+    throw new Error("Hobbies overview is incomplete. Check that the frontend and backend use matching versions.");
+  }
+  return overview;
 }
 
 export async function createHobby(payload: CreateHobbyPayload): Promise<unknown> {
@@ -184,7 +192,11 @@ export async function getHobbyPracticePlan(): Promise<HobbyPracticePlan> {
     cache: "no-store",
     headers: getAdminBackendHeaders(),
   });
-  return readResponse(response, "Unable to load the hobby practice plan.");
+  const plan = await readResponse<HobbyPracticePlan>(response, "Unable to load the hobby practice plan.");
+  if (!plan || !Array.isArray(plan.slots)) {
+    throw new Error("Hobby practice plan is incomplete. Check that the frontend and backend use matching versions.");
+  }
+  return plan;
 }
 
 export async function syncHobbyPracticePlanTasks(): Promise<HobbyPracticePlanSyncResult> {

@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { MediaLifeCalendar } from "./MediaLifeCalendar";
 import {PersonalBufferGrowth} from "./PersonalBufferGrowth";
 import {suggestedPostingTime} from "@/lib/media-posting-time";
 import {
@@ -18,7 +19,7 @@ import {
   type StudioReleaseAnalytics,
 } from "@/lib/api/media-studio";
 
-type Tab = "calendar" | "series" | "create" | "growth";
+type Tab = "calendar" | "series" | "create" | "growth" | "life";
 
 const PLATFORMS = [
   { key: "instagram", label: "Instagram" },
@@ -506,6 +507,12 @@ export function MediaStudioManager() {
             onClick={() => setTab("calendar")}
           />
           <TabButton
+            id="life"
+            title="Life & Occasions"
+            selected={tab === "life"}
+            onClick={() => setTab("life")}
+          />
+          <TabButton
             id="series"
             title={`Series (${active}/8)`}
             selected={tab === "series"}
@@ -557,6 +564,8 @@ export function MediaStudioManager() {
           {message}
         </div>
       )}
+
+      {tab === "life" && <MediaLifeCalendar today={overview?.today} disabled={generationRunning || !!busy} onChanged={()=>void refresh()}/>}
 
       {tab === "calendar" && (
         <section className="space-y-4">
@@ -678,6 +687,9 @@ export function MediaStudioManager() {
                 }`}
               >
                 <div className="font-bold">{d.date.slice(5)}</div>
+                {!!d.editorialCalendar?.occasions.length && <div className="mt-1 max-w-40 truncate text-xs text-lime-200">{d.editorialCalendar.occasions.map(e=>e.phase==="upcoming"?"Upcoming: "+e.title:e.title).join(" · ")}</div>}
+                {d.editorialCalendar?.timeAway && <div className="mt-1 text-xs text-sky-200">Travel / holiday</div>}
+                {d.calendarNeedsRefresh && <div className="mt-1 text-xs text-amber-200">Calendar changed</div>}
                 <div className="text-xs text-white/50">
                   {d.counts.written ?? (d.counts.ready + d.counts.needsReview)}/{d.counts.total} written · {d.counts.ready} approved
                   {d.counts.writingFailed
@@ -690,6 +702,13 @@ export function MediaStudioManager() {
 
           {selectedDay && (
             <div className="space-y-3">
+              {selectedDay.editorialCalendar && (selectedDay.editorialCalendar.occasions.length>0 || selectedDay.editorialCalendar.timeAway || selectedDay.calendarNeedsRefresh) && <div className="rounded-xl border border-lime-300/25 bg-lime-300/5 p-3 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2"><strong>Editorial context</strong><button type="button" onClick={()=>setTab("life")} className="text-xs text-lime-200 underline">Manage calendar</button></div>
+                {selectedDay.editorialCalendar.occasions.map(e=><p key={e.title+e.date} className="mt-1 text-white/80">{e.phase==="upcoming"?"Upcoming: ":""}{e.title} · {e.date}{e.tentative?" (tentative)":""}</p>)}
+                {selectedDay.editorialCalendar.timeAway&&<p className="mt-1 text-white/70">Portable / pre-recorded content{selectedDay.editorialCalendar.travelThemes.length?` · ${selectedDay.editorialCalendar.travelThemes.map(cap).join(", ")} travel theme`:""}{selectedDay.editorialCalendar.holidayTheme?" · Holiday theme":""}</p>}
+                {!!selectedDay.editorialCalendar.publicThemes?.length&&<p className="mt-1 text-white/70">Content angle: {selectedDay.editorialCalendar.publicThemes.join(" · ")}</p>}
+                {selectedDay.calendarNeedsRefresh&&<p className="mt-2 text-amber-200">Existing unapproved writing predates this context. Rewrite this day to apply the new calendar; approved and production-linked assets stay protected.</p>}
+              </div>}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-xl font-black">
                   {selectedDay.date}

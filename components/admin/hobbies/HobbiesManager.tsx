@@ -876,7 +876,7 @@ export function HobbiesManager({
             ? Math.round((hobby.weeklyMinutes / hobby.weeklyTargetMinutes) * 100)
             : 0;
           const availableResources = libraryItems.filter(
-            (item) => !linkedIds.has(item._id) || hobby.linkedLibraryItemIds.includes(item._id),
+            (item) => !linkedIds.has(item._id) || (hobby.linkedLibraryItemIds ?? []).includes(item._id),
           );
           return (
             <article key={hobby._id} className="rounded-[28px] border border-white/10 bg-white/[0.025] p-5 md:p-6">
@@ -1254,7 +1254,7 @@ function Field({
   );
 }
 
-function CoachingPanel({
+export function CoachingPanel({
   hobby,
   pending,
   onGenerate,
@@ -1264,6 +1264,21 @@ function CoachingPanel({
   onGenerate: (period: "weekly" | "monthly") => void;
 }) {
   const review = hobby.latestReview;
+  const metrics = review?.metrics;
+  const recorded = (value: unknown): value is number =>
+    typeof value === "number" && Number.isFinite(value) && value >= 0;
+  const metricLabel = (value: unknown, suffix = "") =>
+    recorded(value) ? `${value}${suffix}` : "—";
+  const textItems = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && !!item.trim()) : [];
+  const wins = textItems(review?.wins);
+  const stuckPoints = textItems(review?.stuckPoints);
+  const searchTerms = textItems(review?.resourceSearchTerms);
+  const observedChanges = textItems(review?.evidenceComparison?.observedChanges);
+  const blocks = Array.isArray(review?.nextPlan)
+    ? review.nextPlan.filter((block) => block && typeof block.focus === "string")
+    : [];
+  const hasMetrics = [metrics?.practiceMinutes, metrics?.minutesAdherence, metrics?.sessions, metrics?.sessionAdherence].every(recorded);
   return (
     <details className="mt-4 rounded-2xl border border-[#C6FF32]/10 bg-[#C6FF32]/[0.025] p-4">
       <summary className="cursor-pointer list-none">
@@ -1272,7 +1287,7 @@ function CoachingPanel({
             <Brain className="h-4 w-4" /> HSAKAA Coach
           </div>
           <span className="text-xs text-white/30">
-            {review ? `${review.period} review` : "No review yet"}
+            {review ? (review.period ? `${review.period} review` : "Saved review") : "No review yet"}
           </span>
         </div>
         {review?.summary ? (
@@ -1303,10 +1318,15 @@ function CoachingPanel({
         {review && (
           <>
             <div className="grid gap-3 sm:grid-cols-3">
-              <CoachMetric label="Practice" value={`${review.metrics.practiceMinutes}m`} hint={`${review.metrics.minutesAdherence}% of time target`} />
-              <CoachMetric label="Sessions" value={String(review.metrics.sessions)} hint={`${review.metrics.sessionAdherence}% of session target`} />
-              <CoachMetric label="Coach says" value={review.curriculumRecommendation} hint="curriculum recommendation" />
+              <CoachMetric label="Practice" value={metricLabel(metrics?.practiceMinutes, "m")} hint={recorded(metrics?.minutesAdherence) ? `${metrics.minutesAdherence}% of time target` : "Time adherence not available"} />
+              <CoachMetric label="Sessions" value={metricLabel(metrics?.sessions)} hint={recorded(metrics?.sessionAdherence) ? `${metrics.sessionAdherence}% of session target` : "Session adherence not available"} />
+              <CoachMetric label="Coach says" value={review.curriculumRecommendation || "—"} hint="curriculum recommendation" />
             </div>
+            {!hasMetrics && (
+              <p role="status" className="rounded-xl border border-amber-400/20 bg-amber-400/[0.06] p-3 text-xs leading-5 text-amber-100/75">
+                Some verified metrics are unavailable for this saved review. Refresh the review to calculate them from confirmed practice; missing values are not counted as zero.
+              </p>
+            )}
 
             {review.nextFocus && (
               <div className="rounded-xl bg-white/[0.035] p-3.5">
@@ -1315,22 +1335,22 @@ function CoachingPanel({
               </div>
             )}
 
-            {(review.wins.length > 0 || review.stuckPoints.length > 0) && (
+            {(wins.length > 0 || stuckPoints.length > 0) && (
               <div className="grid gap-3 sm:grid-cols-2">
-                <CoachList title="What improved" items={review.wins} />
-                <CoachList title="What is stuck" items={review.stuckPoints} />
+                <CoachList title="What improved" items={wins} />
+                <CoachList title="What is stuck" items={stuckPoints} />
               </div>
             )}
 
-            {review.nextPlan.length > 0 && (
+            {blocks.length > 0 && (
               <div>
                 <div className="flex items-center gap-2 text-xs uppercase tracking-[0.14em] text-white/35">
                   <BarChart3 className="h-3.5 w-3.5" /> Next practice blocks
                 </div>
                 <div className="mt-2 space-y-2">
-                  {review.nextPlan.map((block, index) => (
+                  {blocks.map((block, index) => (
                     <div key={`${block.focus}:${index}`} className="flex gap-3 rounded-xl bg-black/20 p-3">
-                      <span className="shrink-0 text-xs font-semibold text-[#C6FF32]">{block.minutes}m</span>
+                      <span className="shrink-0 text-xs font-semibold text-[#C6FF32]">{metricLabel(block.minutes, "m")}</span>
                       <div>
                         <p className="text-sm text-white/65">{block.focus}</p>
                         {block.reason && <p className="mt-1 text-xs leading-5 text-white/30">{block.reason}</p>}
@@ -1341,13 +1361,13 @@ function CoachingPanel({
               </div>
             )}
 
-            {review.resourceSearchTerms.length > 0 && (
+            {searchTerms.length > 0 && (
               <div>
                 <div className="flex items-center gap-2 text-xs uppercase tracking-[0.14em] text-white/35">
                   <Search className="h-3.5 w-3.5" /> Resource topics to find next
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {review.resourceSearchTerms.map((term) => (
+                  {searchTerms.map((term) => (
                     <span key={term} className="rounded-full border border-white/10 px-2.5 py-1 text-xs text-white/45">{term}</span>
                   ))}
                 </div>
@@ -1360,9 +1380,9 @@ function CoachingPanel({
                 {review.evidenceComparison.summary && (
                   <p className="mt-2 text-sm leading-6 text-white/55">{review.evidenceComparison.summary}</p>
                 )}
-                {review.evidenceComparison.observedChanges.length > 0 && (
+                {observedChanges.length > 0 && (
                   <ul className="mt-2 space-y-1 text-xs leading-5 text-white/40">
-                    {review.evidenceComparison.observedChanges.map((change) => <li key={change}>• {change}</li>)}
+                    {observedChanges.map((change) => <li key={change}>• {change}</li>)}
                   </ul>
                 )}
                 {review.evidenceComparison.requiresMultimodalReview && (

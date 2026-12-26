@@ -5,10 +5,13 @@ import { getLibraryItems } from "@/lib/api/library";
 
 export default async function HobbiesPage() {
   try {
-    const [overview, practicePlan, libraryItems] = await Promise.all([
+    const [overview, practicePlan, library] = await Promise.all([
       getHobbiesOverview(),
       getHobbyPracticePlan(),
-      getLibraryItems(),
+      getLibraryItems().then(items => ({ items, error: null })).catch((error: unknown) => ({
+        items: [],
+        error: error instanceof Error ? error.message : "Unable to load Library resources.",
+      })),
     ]);
 
     return (
@@ -18,10 +21,13 @@ export default async function HobbiesPage() {
           title="Hobbies"
           description="Five active hobbies in one six-month growth season, with a maximum of two hobbies per day, structured curricula, and owner-confirmed completion only."
         />
+        {library.error && (
+          <div role="status" className="rounded-xl border border-amber-400/20 bg-amber-400/5 p-4 text-sm text-amber-200">Library resources could not be loaded. Other hobby controls remain available. {library.error}</div>
+        )}
         <HobbiesManager
           initialOverview={overview}
           initialPracticePlan={practicePlan}
-          libraryItems={libraryItems}
+          libraryItems={library.items}
         />
       </main>
     );
