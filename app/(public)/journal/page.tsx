@@ -11,6 +11,9 @@ import {
   cleanText,
 } from "@/lib/seo/site";
 
+// Public data is fetched uncached from the backend at request time.
+export const dynamic = "force-dynamic";
+
 const title = "Journal";
 const description =
   "Read Aakash Vatsal's public journal: decisions, lessons, ideas and observations from building companies, systems and HSAKAA.";

@@ -142,7 +142,7 @@ export type HobbyPracticePlan = {
   generatedAt: string;
   weekStart: string;
   weekEnd: string;
-  source: "tasks_plus_hobby_preferences" | "six_month_season_plus_tasks";
+  source: "tasks_plus_hobby_preferences" | "six_month_season_plus_tasks" | "adaptive_goal_roadmap_plus_tasks";
   calendarIntegration: "not_connected_in_backend";
   note: string;
   slots: Array<{

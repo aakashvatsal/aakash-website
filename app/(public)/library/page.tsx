@@ -9,6 +9,9 @@ import {
   breadcrumbJsonLd,
 } from "@/lib/seo/site";
 
+// Public data is fetched uncached from the backend at request time.
+export const dynamic = "force-dynamic";
+
 const title = "Library & Reading Notes";
 const description =
   "Explore the books, highlights, notes and ideas that have shaped how Aakash Vatsal builds, decides, trains and lives.";

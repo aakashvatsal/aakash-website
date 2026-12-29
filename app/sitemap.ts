@@ -6,7 +6,9 @@ import { getBooks, type Book } from "@/lib/library";
 import { SITE_URL } from "@/lib/seo/site";
 import type { JournalEntry } from "@/types/journal";
 
-export const revalidate = 3600;
+// Build-time prerendering would call the uncached public backend.
+// Generate the sitemap on request so new content is included without a rebuild.
+export const dynamic = "force-dynamic";
 
 const staticRoutes: Array<{
   path: string;

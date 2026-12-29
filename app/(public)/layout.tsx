@@ -5,6 +5,10 @@ import { PublicNavbar } from "@/components/layout/PublicNavbar";
 import { CommandPaletteProvider } from "@/components/providers/CommandPaletteProvider";
 import { getPublicNowStatus } from "@/lib/now";
 
+// Every public page includes the live, uncached Now strip.
+// Opt out of build-time prerendering before child data requests can start.
+export const dynamic = "force-dynamic";
+
 export default async function PublicLayout({
   children,
 }: {

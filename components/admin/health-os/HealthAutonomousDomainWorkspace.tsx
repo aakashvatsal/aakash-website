@@ -208,7 +208,7 @@ export function HealthAutonomousDomainWorkspace({ domain, title, description }: 
           else setNotice('Saved treatment rotation processed. Check the updated routines; other health modules were preserved.');
           setRepairJobId(null);try{window.localStorage.removeItem(repairStorageKey);}catch{/* storage unavailable */}
         }else setNotice(job.state==='queued'?'Product history saved. Local rotation is queued; the active planner will finish first. No AI request is needed.':'Applying saved care routines locally…');
-      }catch(e){if(!cancelled)setNotice('Care repair is saved on the server, but its status could not be read. Refresh coverage before retrying.');}
+      }catch{if(!cancelled)setNotice('Care repair is saved on the server, but its status could not be read. Refresh coverage before retrying.');}
       finally{inFlight=false;}
     }
     void pollRepair();const timer=window.setInterval(pollRepair,10000);

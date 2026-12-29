@@ -298,7 +298,7 @@ async function runHealthGeneration(path: string): Promise<GenerationJob> {
     await new Promise(resolve => setTimeout(resolve, 3000));
     let job: GenerationJob;
     try { job = await request<GenerationJob>(`/generation-jobs/${encodeURIComponent(accepted.jobId)}`); failures = 0; }
-    catch (error) { if (++failures >= 5) throw new Error(`Generation job ${accepted.jobId} was queued, but its status cannot be read. Refresh coverage before retrying.`); continue; }
+    catch { if (++failures >= 5) throw new Error(`Generation job ${accepted.jobId} was queued, but its status cannot be read. Refresh coverage before retrying.`); continue; }
     if (job.state === "failed") throw new Error(`Health generation failed for ${job.dateKey}: ${job.error || "Check backend logs."}`);
     if (job.state === "completed") return job;
   }

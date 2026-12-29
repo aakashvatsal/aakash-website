@@ -10,6 +10,9 @@ import {
   breadcrumbJsonLd,
 } from "@/lib/seo/site";
 
+// Public data is fetched uncached from the backend at request time.
+export const dynamic = "force-dynamic";
+
 const title = "Companies & Products";
 const description =
   "Explore the companies, products and operating systems Aakash Vatsal is building across sports technology, logistics and personal AI.";

@@ -323,7 +323,7 @@ export function HealthTodayWorkspace() {
             <p className="mt-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white/20">
               Auto-sync on · {lastRefreshedAt ? `last refreshed ${lastRefreshedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : progressLoading ? "loading saved metrics" : "metrics not yet refreshed"}
             </p>
-            <p className="mt-2 text-xs text-white/50">Routine generated: {day?.generatedAt ? new Date(day.generatedAt).toLocaleString("en-IN", {timeZone:"Asia/Kolkata"}) + " IST" : "Not available"}. Future unlocked days adapt at the next 05:30 IST planner run when your saved information changes.</p>
+            <p className="mt-2 text-xs text-white/50">Routine generated: {planLoading && !day ? "Loading saved routine…" : day?.generatedAt ? new Date(day.generatedAt).toLocaleString("en-IN", {timeZone:"Asia/Kolkata"}) + " IST" : "Not available"}. Future unlocked days adapt at the next 05:30 IST planner run when your saved information changes.</p>
           </div>
           <div className="flex flex-wrap gap-2">
           <button type="button" disabled={!!busy}

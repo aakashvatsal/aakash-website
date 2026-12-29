@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import type { ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { ChessIntelligencePanel } from "./ChessIntelligencePanel";
 import {
   ArrowRight,
   BarChart3,
@@ -693,30 +694,8 @@ export function HobbiesManager({
         )}
       </section>
 
-      <section className="rounded-[28px] border border-[#C6FF32]/15 bg-[#C6FF32]/[0.035] p-5 md:p-6">
-        <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
-          <div className="max-w-3xl">
-            <div className="flex items-center gap-2 text-xs uppercase tracking-[0.18em] text-[#C6FF32]/70">
-              <CalendarDays className="h-4 w-4" /> Six-month growth season
-            </div>
-            <h2 className="mt-3 text-2xl font-semibold text-white">{initialOverview.season.label}</h2>
-            <p className="mt-2 text-sm leading-6 text-white/55">
-              Five active hobbies only. HSAKAA may plan and coach, but a session counts only when you explicitly finish it or press Mark complete. No more than {initialOverview.season.maxHobbiesPerDay} hobbies are scheduled on any day.
-            </p>
-          </div>
-          <div className="min-w-[230px] rounded-2xl border border-white/10 bg-black/20 p-4">
-            <div className="flex items-center justify-between text-xs text-white/45">
-              <span>{initialOverview.season.startDate}</span>
-              <span>{initialOverview.season.endDate}</span>
-            </div>
-            <div className="mt-3"><Progress value={initialOverview.season.progressPercent} /></div>
-            <p className="mt-2 text-xs text-white/35">{initialOverview.season.progressPercent}% of the season elapsed · {initialOverview.season.activeHobbies}/{initialOverview.season.maxActiveHobbies} active</p>
-          </div>
-        </div>
-      </section>
-
       <section className="grid gap-4 md:grid-cols-4">
-        <Metric label="Season hobbies" value={`${initialOverview.active.length}/${initialOverview.season.maxActiveHobbies}`} hint="Five at a time for six months" />
+        <Metric label="Active hobbies" value={`${initialOverview.active.length}/${initialOverview.season.maxActiveHobbies}`} hint="Rotate whenever your priorities change" />
         <Metric
           label="Completed this week"
           value={minutesLabel(initialOverview.learningLoad.weeklyMinutes)}
@@ -728,9 +707,9 @@ export function HobbiesManager({
           hint={`${minutesLabel(initialOverview.learningLoad.weeklyTargetMinutes)} total · max 2/day`}
         />
         <Metric
-          label="Season ends"
-          value={initialOverview.season.endDate}
-          hint="Review all five before rotating the next season"
+          label="Daily cap"
+          value={String(initialOverview.season.maxHobbiesPerDay)}
+          hint="Goals and deadlines are individual"
         />
       </section>
 
@@ -944,6 +923,8 @@ export function HobbiesManager({
                   </p>
                 )}
               </div>
+
+              {hobby.name.trim().toLowerCase() === "chess" && <ChessIntelligencePanel />}
 
               <CoachingPanel
                 hobby={hobby}

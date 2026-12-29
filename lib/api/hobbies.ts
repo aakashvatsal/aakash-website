@@ -232,3 +232,17 @@ export async function getHobbyReviews(
   return readResponse(response, "Unable to load hobby reviews.");
 }
 
+
+export async function getHobbyManagementDetail(id: string) {
+  return readResponse<HobbyEditableDetails & {curriculum: import("@/types/hobbies").HobbyCurriculumStage[]; resources: import("@/types/hobbies").HobbyResource[]; recentSessions: HobbyPracticeSession[]}>(
+    await adminFetch("/hobbies/"+encodeURIComponent(id), {cache:"no-store"}), "Unable to load hobby details.");
+}
+export async function getHobbySessionHistory(id:string) {
+  return readResponse<HobbyPracticeSession[]>(await adminFetch("/hobbies/"+encodeURIComponent(id)+"/sessions",{cache:"no-store"}),"Unable to load practice history.");
+}
+export async function getHobbyReviewHistory(id:string) {
+  return readResponse<HobbyReview[]>(await adminFetch("/hobbies/"+encodeURIComponent(id)+"/reviews",{cache:"no-store"}),"Unable to load coaching reviews.");
+}
+export async function unlinkHobbyResource(id:string, libraryItemId:string) {
+  return readResponse(await adminFetch("/hobbies/"+encodeURIComponent(id)+"/resources/"+encodeURIComponent(libraryItemId),{method:"DELETE"}),"Unable to unlink resource.");
+}
