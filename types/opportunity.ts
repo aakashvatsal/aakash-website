@@ -176,6 +176,8 @@ export type OpportunityScreening = {
   detail?: string;
 };
 export type OpportunityRun = {
+  planningVersion?:number;
+  planSection?:"market"|"execution";
   id: string;
   day: string;
   status: "running" | "completed" | "failed" | "interrupted";

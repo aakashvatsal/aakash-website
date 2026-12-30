@@ -14,7 +14,7 @@ export type StudioPost = {
 };
 export type StudioOverview = {
   today:string;through:string;activeSeriesCount:number;seriesReady:boolean;minActive:number;maxActive:number;missingRequiredChannels?:string[];
-  days:Array<{date:string;status:string;error?:string|null;posts:StudioPost[];editorialCalendar?:StudioEditorialCalendar;calendarNeedsRefresh?:boolean;
+  days:Array<{date:string;status:string;error?:string|null;posts:StudioPost[];editorialCalendar?:StudioEditorialCalendar;calendarNeedsRefresh?:boolean;calendarProtectedConflicts?:number;travelDraftCount?:number;
     usage?:{calls:number;inputTokens:number;outputTokens:number;reasoningTokens:number;outputReserved:number;maxCalls:number;maxOutputBudget:number};
     counts:{total:number;ready:number;needsInput:number;needsReview:number;written?:number;writingFailed?:number}}>;
 };
@@ -59,13 +59,18 @@ export type StudioGenerationJob = {
 
 export type LifeEventKind = 'occasion'|'holiday'|'travel';
 export type TravelCategory = 'business'|'leisure'|'romantic'|'family'|'adventure'|'other';
+export type TravelCompanionKind = 'partner'|'friends'|'family'|'colleagues'|'other'|'pets';
+export type TravelMediaPermission = 'private'|'anonymous'|'consented';
+export type TravelCompanion = {kind:TravelCompanionKind;count:number;media:TravelMediaPermission};
+export type TravelStay = {city:string;region:string;country:string;publicPlace:string;lodging:string;startDate:string;endDate:string;researchAllowed:boolean};
+export type PublicTravelLocation = Pick<TravelStay,'city'|'region'|'country'|'publicPlace'>;
 export type LifeCalendarEvent = {
   id:string;title:string;kind:LifeEventKind;startDate:string;endDate:string;
   category?:TravelCategory;destination?:string;notes?:string;publicTheme?:string;contentMode:'theme'|'private';
-  source:'automatic'|'personal';sourceUrl?:string;tentative?:boolean;replaces?:string;
+  source:'automatic'|'personal';sourceUrl?:string;tentative?:boolean;replaces?:string;companions?:TravelCompanion[];stays?:TravelStay[];totalPeople?:number;
 };
 export type LifeCalendar = {from:string;to:string;movableCalendarYear:number;events:LifeCalendarEvent[]};
 export type StudioEditorialCalendar = {
   occasions:Array<{title:string;date:string;phase:'on_day'|'upcoming';tentative:boolean}>;
-  travelThemes:TravelCategory[];publicThemes:string[];timeAway:boolean;holidayTheme:boolean;
+  travelThemes:TravelCategory[];publicThemes:string[];timeAway:boolean;travelActive?:boolean;holidayTheme:boolean;travelLocations?:PublicTravelLocation[];travelCompanions?:TravelCompanion[];
 };

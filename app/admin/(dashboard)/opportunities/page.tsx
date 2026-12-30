@@ -880,7 +880,7 @@ export default function OpportunityStudio() {
                 <p className="mt-1 text-xs leading-relaxed text-zinc-400">
                   {running
                     ? overview.run?.stage === "planning"
-                      ? "Evaluating sources and preparing the business plan…"
+                      ? overview.run.planSection === "execution" ? "Part 2 of 2 · Operations, roadmap, North Star and risk checks…" : "Part 1 of 2 · Market evidence, competition, product and economics…"
                       : overview.run?.stage === "validation"
                         ? "Checking evidence, founder constraints and rejected ideas…"
                         : "Searching public market and competitor evidence…"

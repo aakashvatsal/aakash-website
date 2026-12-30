@@ -688,7 +688,7 @@ export function MediaStudioManager() {
               >
                 <div className="font-bold">{d.date.slice(5)}</div>
                 {!!d.editorialCalendar?.occasions.length && <div className="mt-1 max-w-40 truncate text-xs text-lime-200">{d.editorialCalendar.occasions.map(e=>e.phase==="upcoming"?"Upcoming: "+e.title:e.title).join(" · ")}</div>}
-                {d.editorialCalendar?.timeAway && <div className="mt-1 text-xs text-sky-200">Travel / holiday</div>}
+                {d.editorialCalendar?.timeAway && <div className="mt-1 text-xs text-sky-200">{d.editorialCalendar.travelThemes.length?"Travel-first":d.editorialCalendar.travelActive?"Private travel":"Holiday"}{d.travelDraftCount? ` · ${d.travelDraftCount} travel slots`:""}</div>}
                 {d.calendarNeedsRefresh && <div className="mt-1 text-xs text-amber-200">Calendar changed</div>}
                 <div className="text-xs text-white/50">
                   {d.counts.written ?? (d.counts.ready + d.counts.needsReview)}/{d.counts.total} written · {d.counts.ready} approved
@@ -706,8 +706,11 @@ export function MediaStudioManager() {
                 <div className="flex flex-wrap items-center justify-between gap-2"><strong>Editorial context</strong><button type="button" onClick={()=>setTab("life")} className="text-xs text-lime-200 underline">Manage calendar</button></div>
                 {selectedDay.editorialCalendar.occasions.map(e=><p key={e.title+e.date} className="mt-1 text-white/80">{e.phase==="upcoming"?"Upcoming: ":""}{e.title} · {e.date}{e.tentative?" (tentative)":""}</p>)}
                 {selectedDay.editorialCalendar.timeAway&&<p className="mt-1 text-white/70">Portable / pre-recorded content{selectedDay.editorialCalendar.travelThemes.length?` · ${selectedDay.editorialCalendar.travelThemes.map(cap).join(", ")} travel theme`:""}{selectedDay.editorialCalendar.holidayTheme?" · Holiday theme":""}</p>}
+                {!!selectedDay.editorialCalendar.travelLocations?.length&&<p className="mt-2 text-sm text-lime-200">Local research: {selectedDay.editorialCalendar.travelLocations.map(l=>[l.publicPlace,l.city,l.region,l.country].filter(Boolean).join(", ")).join(" · ")}</p>}
+                {selectedDay.editorialCalendar.travelActive&&<p className="mt-2 font-semibold text-sky-200">{selectedDay.editorialCalendar.travelThemes.length?`Travel-first · ${selectedDay.travelDraftCount??0} Travel Diary slots · ${selectedDay.editorialCalendar.travelCompanions?.some(c=>c.kind==="pets"&&c.media==="consented")?"pets permitted in travel ideas":"pets paused"}`:"Private trip · pets paused · portable evergreen content"}</p>}
+                {!!selectedDay.calendarProtectedConflicts&&<p className="mt-2 text-amber-200">{selectedDay.calendarProtectedConflicts} approved package(s) conflict with travel availability. Review or reschedule manually; existing production/publication records are not changed automatically.</p>}
                 {!!selectedDay.editorialCalendar.publicThemes?.length&&<p className="mt-1 text-white/70">Content angle: {selectedDay.editorialCalendar.publicThemes.join(" · ")}</p>}
-                {selectedDay.calendarNeedsRefresh&&<p className="mt-2 text-amber-200">Existing unapproved writing predates this context. Rewrite this day to apply the new calendar; approved and production-linked assets stay protected.</p>}
+                {selectedDay.calendarNeedsRefresh&&<p className="mt-2 text-amber-200">Existing unapproved writing needs an updated calendar context. Complete Missing / Refresh Calendar to replace it. Approved and production-linked assets stay protected.</p>}
               </div>}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-xl font-black">
@@ -723,7 +726,7 @@ export function MediaStudioManager() {
                     className="rounded-xl border border-white/20 px-4 py-2 text-sm font-bold"
                   >
                     {selectedDay.posts.length
-                      ? "Complete Missing / Legacy Writing"
+                      ? selectedDay.calendarNeedsRefresh ? "Refresh Calendar Writing" : "Complete Missing / Legacy Writing"
                       : "Generate This Day"}
                   </button>
 
@@ -1292,7 +1295,7 @@ export function MediaStudioManager() {
                     <p className="text-white/70"><strong>Payoff:</strong> {selectedPost.concept.payoff}</p>
                     <p className="text-white/50 text-xs">Source type: {cap(selectedPost.concept.sourceMode)} · {selectedPost.concept.mechanism}</p>
                     {selectedPost.concept.hookPlanId && <div className="rounded-lg border border-lime-300/25 bg-lime-300/5 p-3"><p className="font-bold text-lime-300">Opening checked against series history</p><p className="mt-1">{selectedPost.hook}</p><p className="mt-1 text-xs text-white/60">The opening is reserved before the draft is accepted. {selectedPost.concept.seriesMemory ? `AI received ${selectedPost.concept.seriesMemory.includedHookCount} of ${selectedPost.concept.seriesMemory.knownHookCount} known hooks for this series ${selectedPost.countryEpisode ? "across its platforms" : `on ${selectedPost.concept.seriesMemory.platform || "its previous generation scope"}`} and ${selectedPost.concept.seriesMemory.priorInstallmentCount} installment summaries before generation. Known hooks in the generation scope were checked locally before accepting the new draft.` : "This draft predates series-memory planning."}</p></div>}
-                    {!!selectedPost.concept.researchSources?.length && <div className="space-y-2 rounded-lg border border-white/10 p-3"><p className="font-bold">Documentary reference material · verify claims before publication</p>{selectedPost.concept.researchSources.map((source,index)=><div key={`${source.url}:${index}`}><a href={source.url} target="_blank" rel="noreferrer" className="text-lime-300 underline">{source.title}</a><p className="text-white/70 text-xs">{source.facts}</p></div>)}</div>}
+                    {!!selectedPost.concept.researchSources?.length && <div className="space-y-2 rounded-lg border border-white/10 p-3"><p className="font-bold">Research sources · verify claims before publication</p>{selectedPost.concept.researchSources.map((source,index)=><div key={`${source.url}:${index}`}><a href={source.url} target="_blank" rel="noreferrer" className="text-lime-300 underline">{source.title}</a><p className="text-white/70 text-xs">{source.facts}</p></div>)}</div>}
                   </div>
                 )}
                 {selectedPost.editorial && (

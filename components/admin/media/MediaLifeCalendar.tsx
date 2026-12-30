@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { studioRequest, type LifeCalendar, type LifeCalendarEvent, type LifeEventKind, type TravelCategory } from "@/lib/api/media-studio";
+import { studioRequest, type LifeCalendar, type LifeCalendarEvent, type LifeEventKind, type TravelCategory, type TravelCompanion, type TravelStay } from "@/lib/api/media-studio";
 
-type Draft = {title:string;kind:LifeEventKind;startDate:string;endDate:string;category:TravelCategory;destination:string;notes:string;publicTheme:string;contentMode:'theme'|'private';replaces?:string};
+import { TravelPlannerFields, groupLabel, permissionLabel } from "./TravelPlannerFields";
+
+type Draft = {title:string;kind:LifeEventKind;startDate:string;endDate:string;category:TravelCategory;destination:string;notes:string;publicTheme:string;contentMode:'theme'|'private';replaces?:string;companions?:TravelCompanion[];stays:TravelStay[]};
 const dateToday=()=>new Date(Date.now()+330*60_000).toISOString().slice(0,10);
-const blank=(date:string):Draft=>({title:"",kind:"travel",startDate:date,endDate:date,category:"leisure",destination:"",notes:"",publicTheme:"",contentMode:"theme"});
+const blank=(date:string):Draft=>({title:"",kind:"travel",startDate:date,endDate:date,category:"leisure",destination:"",notes:"",publicTheme:"",contentMode:"theme",stays:[]});
 const categories:TravelCategory[]=["business","leisure","romantic","family","adventure","other"];
 const label=(x:string)=>x.charAt(0).toUpperCase()+x.slice(1);
 const field="w-full rounded-lg border border-white/15 bg-[#171a21] px-3 py-2.5 text-sm text-white outline-none focus:border-[#C6FF32]";
@@ -43,14 +45,16 @@ export function MediaLifeCalendar({onChanged,disabled=false,today:todayProp}:{on
   const reset=()=>{setEditing(null);setDraft(blank(today));};
   const edit=(event:LifeCalendarEvent)=>{
     setEditing(event.source==="personal"?event.id:null);
-    setDraft({title:event.title,kind:event.kind,startDate:event.startDate,endDate:event.endDate,category:event.category??"leisure",destination:event.destination??"",notes:event.notes??"",publicTheme:event.publicTheme??"",contentMode:event.contentMode,replaces:event.source==="automatic"?event.id:event.replaces});
+    setDraft({title:event.title,kind:event.kind,startDate:event.startDate,endDate:event.endDate,category:event.category??"leisure",destination:event.destination??"",notes:event.notes??"",publicTheme:event.publicTheme??"",contentMode:event.contentMode,companions:event.companions,stays:event.stays??[],replaces:event.source==="automatic"?event.id:event.replaces});
     setNotice("");setError("");
   };
   const save=async(e:FormEvent)=>{
-    e.preventDefault();setWorking(true);setError("");setNotice("");
+    e.preventDefault();setError("");setNotice("");
+    if(draft.kind==="travel"&&draft.companions===undefined){setError("Choose who is travelling with you (Solo or one or more groups).");return;}
+    setWorking(true);
     try{
-      await studioRequest(editing?`studio/life-calendar/${editing}`:"studio/life-calendar",editing?"PATCH":"POST",draft);
-      setNotice("Saved. Future writing uses this calendar. Regenerate any affected existing drafts from the 7-Day Calendar if you want them updated.");
+      const result=await studioRequest<{id:string;refresh?:{queued:boolean;dates?:string[]}}>(editing?`studio/life-calendar/${editing}`:"studio/life-calendar",editing?"PATCH":"POST",draft);
+      setNotice(result.refresh?.queued?"Saved. Refreshing affected unapproved drafts now. Follow progress in the 7-Day Calendar.":"Saved. Future writing follows this calendar; use Complete Missing to refresh any remaining affected drafts.");
       const savedMonth=draft.startDate.slice(0,7);
       const sameView=range==="month"&&month===savedMonth;
       setMonth(savedMonth);setRange("month");reset();if(sameView)await refresh();onChanged();
@@ -59,7 +63,7 @@ export function MediaLifeCalendar({onChanged,disabled=false,today:todayProp}:{on
   const remove=async(event:LifeCalendarEvent)=>{
     if(!window.confirm(event.replaces?"Reset the date to the automatic calendar?":"Remove this calendar entry?"))return;
     setWorking(true);setError("");setNotice("");
-    try{await studioRequest(`studio/life-calendar/${event.id}`,"DELETE");if(editing===event.id)reset();setNotice("Calendar updated.");await refresh();onChanged();}
+    try{const result=await studioRequest<{id:string;refresh?:{queued:boolean}}>(`studio/life-calendar/${event.id}`,"DELETE");if(editing===event.id)reset();setNotice(result.refresh?.queued?"Calendar updated. Refreshing affected drafts.":"Calendar updated.");await refresh();onChanged();}
     catch(e){setError(e instanceof Error?e.message:String(e));}finally{setWorking(false);}
   };
   const locked=disabled||working;
@@ -67,7 +71,7 @@ export function MediaLifeCalendar({onChanged,disabled=false,today:todayProp}:{on
   return <section className="space-y-4">
     <header className="rounded-2xl border border-white/10 bg-white/[0.025] p-5">
       <h2 className="text-xl font-black">Life &amp; occasions calendar</h2>
-      <p className="mt-2 max-w-3xl text-sm leading-6 text-white/65">Festivals and your personal plans guide every new daily content plan. Plan travel well ahead; the studio adapts shooting effort and selects a relevant theme without revealing your locations or private plans.</p>
+      <p className="mt-2 max-w-3xl text-sm leading-6 text-white/65">Festivals and your personal plans guide every new daily content plan. When travel is theme-enabled, most eligible slots become Travel Diary content researched around your approved stay locations. Pets and companions appear only with permission. Private trips adjust availability only. Existing unapproved affected drafts refresh automatically; approved and production-linked work stays protected.</p>
       <p className="mt-2 text-xs text-white/50">Fixed dates recur yearly. Movable festivals are preloaded through {calendar?.movableCalendarYear??2027} using the India/Maharashtra holiday calendars; add or adjust dates for later years and moon-sighting changes.</p>
       {disabled&&<p className="mt-2 text-xs text-amber-200">Writing is running. Editing is available after the job completes.</p>}
     </header>
@@ -85,12 +89,13 @@ export function MediaLifeCalendar({onChanged,disabled=false,today:todayProp}:{on
           </div>
           {draft.kind==="travel"&&<>
             <label className="block space-y-1 text-xs font-semibold text-white/75">Travel category<select value={draft.category} onChange={e=>setDraft(d=>({...d,category:e.target.value as TravelCategory}))} className={field}>{categories.map(c=><option key={c} value={c}>{label(c)}</option>)}</select></label>
-            <label className="block space-y-1 text-xs font-semibold text-white/75">Destination (private, optional)<input maxLength={160} value={draft.destination} onChange={e=>setDraft(d=>({...d,destination:e.target.value}))} className={field} placeholder="City or destination"/></label>
+            <label className="block space-y-1 text-xs font-semibold text-white/75">Private trip summary (optional)<input maxLength={160} value={draft.destination} onChange={e=>setDraft(d=>({...d,destination:e.target.value}))} className={field} placeholder="e.g. Sikkim road trip"/></label>
+            <TravelPlannerFields companions={draft.companions} stays={draft.stays} startDate={draft.startDate} endDate={draft.endDate} privateTrip={draft.contentMode==="private"} onCompanions={companions=>setDraft(d=>({...d,companions}))} onStays={stays=>setDraft(d=>({...d,stays}))}/>
           </>}
           <label className="block space-y-1 text-xs font-semibold text-white/75">Private notes (optional)<textarea maxLength={1000} value={draft.notes} onChange={e=>setDraft(d=>({...d,notes:e.target.value}))} className={field} rows={3} placeholder="Itinerary, reminders, plans…"/></label>
-          <label className="block space-y-1 text-xs font-semibold text-white/75">Media use<select value={draft.contentMode} onChange={e=>setDraft(d=>({...d,contentMode:e.target.value as Draft["contentMode"]}))} className={field}><option value="theme">Use as a content theme</option><option value="private">{draft.kind==="occasion"?"Exclude from content":"Private · adjust workload only"}</option></select></label>
+          <label className="block space-y-1 text-xs font-semibold text-white/75">Media use<select value={draft.contentMode} onChange={e=>setDraft(d=>({...d,contentMode:e.target.value as Draft["contentMode"]}))} className={field}><option value="theme">{draft.kind==="travel"?"Travel-first content":"Use as a content theme"}</option><option value="private">{draft.kind==="occasion"?"Exclude from content":"Private · adjust workload only"}</option></select></label>
           {draft.kind!=="occasion"&&draft.contentMode==="theme"&&<label className="block space-y-1 text-xs font-semibold text-white/75">Optional public content angle<input className={field} maxLength={240} value={draft.publicTheme} onChange={e=>setDraft(d=>({...d,publicTheme:e.target.value}))} placeholder="e.g. Mountain scenery, remote work, local food"/><span className="block text-xs font-normal text-white/50">Only enter ideas you want the AI to use in public-facing drafts, not personal itinerary details.</span></label>}
-          <p className="text-xs leading-5 text-white/55">{draft.kind==="occasion"?"A theme-enabled occasion shares its name and date with the writer. Use private for personal or confidential occasions.":"Only the broad travel or holiday theme, optional public content angle and availability inform writing. Your trip name, destination, notes and companions are never sent to the writer."}</p>
+          <p className="text-xs leading-5 text-white/55">{draft.kind==="occasion"?"A theme-enabled occasion shares its name and date with the writer. Use private for personal or confidential occasions.":"Only approved public locations, permitted companion groups and content themes inform writing. Accommodation, trip name, private notes and unapproved groups stay private. Share place-specific content after leaving; no real-time itinerary."}</p>
           <button type="submit" disabled={locked} className="w-full rounded-xl bg-[#C6FF32] px-4 py-3 font-bold text-black disabled:opacity-40">{working?"Saving…":editing||draft.replaces?"Save changes":"Add to calendar"}</button>
         </fieldset>
       </form>
@@ -118,6 +123,11 @@ export function MediaLifeCalendar({onChanged,disabled=false,today:todayProp}:{on
                   <span className={`rounded-full px-2 py-0.5 ${event.contentMode==="theme"?"bg-lime-300/10 text-lime-200":"bg-white/10 text-white/60"}`}>{event.contentMode==="theme"?"Content theme":"Private"}</span>
                   {event.tentative&&<span className="rounded-full bg-amber-400/10 px-2 py-0.5 text-amber-200">Tentative</span>}
                 </div>
+                {event.kind==="travel"&&<div className="mt-2 space-y-1 text-xs text-white/65">
+                  <p>{event.totalPeople===undefined?"Companions not configured":`${event.totalPeople} people including you`}{event.companions?.find(c=>c.kind==="pets")?` · ${event.companions.find(c=>c.kind==="pets")!.count} pets`:""}</p>
+                  {event.companions?.map(c=><p key={c.kind}>{groupLabel(c.kind)} · {c.count} · {permissionLabel(c.media)}</p>)}
+                  {event.stays?.map((stay,i)=><p key={i} className="break-words">{[stay.publicPlace,stay.city,stay.region,stay.country].filter(Boolean).join(", ")} · {formatDate(stay.startDate)} – {formatDate(stay.endDate)} · {event.contentMode==="theme"&&stay.researchAllowed?"Research enabled":"Private"}</p>)}
+                </div>}
                 {event.destination&&<p className="mt-2 break-words text-xs text-white/60">Private destination: {event.destination}</p>}
                 {event.publicTheme&&event.contentMode==="theme"&&<p className="mt-1 break-words text-xs text-lime-200">Content angle: {event.publicTheme}</p>}
                 {event.notes&&<p className="mt-1 whitespace-pre-wrap break-words text-xs text-white/55">{event.notes}</p>}
