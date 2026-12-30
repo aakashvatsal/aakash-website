@@ -141,12 +141,57 @@ export type OpportunityEconomics = {
   breakEvenCustomers: number;
   scenarios: Scenario[];
 };
+export type OpportunityExplanation = {
+  problem: {
+    customer: string;
+    trigger: string;
+    currentProcess: string;
+    painAndCost: string;
+    willingnessToPay: string;
+    evidenceAndUnknowns: string;
+  };
+  solution: {
+    offer: string;
+    beforeAndAfter: string;
+    deliveryMechanism: string;
+    boundaries: string;
+    steps: { step: string; customer: string; system: string; result: string }[];
+  };
+  examples: {
+    kind: "normal_delivery" | "exception_handling" | "first_sale";
+    title: string;
+    scenario: string;
+    input: string;
+    oldWay: string;
+    newWay: string;
+    output: string;
+    outcomeToMeasure: string;
+    assumption: string;
+  }[];
+  execution: {
+    offerAndBilling: string;
+    firstTenCustomers: string;
+    mvpBuildOrder: string;
+    firstWeek: {
+      task: string;
+      who: string;
+      deliverable: string;
+      passGate: string;
+    }[];
+    dayToDay: string;
+    handoverExample: string;
+    failureResponse: string;
+    validationDecision: string;
+  };
+};
 export type OpportunityIdea = {
   id: string;
   status: "pending" | "proceed" | "rejected";
   researchDate: string;
   createdAt: string;
   plan: OpportunityPlan;
+  explanation?: OpportunityExplanation;
+  explanationUpdatedAt?: string;
   sources: ResearchSource[];
   economics: OpportunityEconomics;
   settingsSnapshot: OpportunitySettings;
@@ -176,8 +221,9 @@ export type OpportunityScreening = {
   detail?: string;
 };
 export type OpportunityRun = {
-  planningVersion?:number;
-  planSection?:"market"|"execution";
+  planningVersion?: number;
+  planSection?: "market" | "execution" | "explanation";
+  kind?: "research" | "explanation";
   id: string;
   day: string;
   status: "running" | "completed" | "failed" | "interrupted";
@@ -220,6 +266,8 @@ export type OpportunityOverview = {
   environmentAutomationAllowed: boolean;
   autoResearchEnabled: boolean;
   canResearch: boolean;
+  canExplain?: boolean;
+  explainBlockedReason?: string;
   blockedReason: string;
   scheduledBlockedReason: string;
 };

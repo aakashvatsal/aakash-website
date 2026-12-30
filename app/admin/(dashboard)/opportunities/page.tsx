@@ -159,6 +159,193 @@ function References({ ids, idea }: { ids: string[]; idea: OpportunityIdea }) {
     </span>
   );
 }
+function DetailedBusinessCase({ idea }: { idea: OpportunityIdea }) {
+  const d = idea.explanation;
+  if (!d) return null;
+  const { problem, solution, examples, execution } = d;
+  const e = idea.economics,
+    p = idea.plan.economics;
+  const exampleLabels = {
+    normal_delivery: "Customer walkthrough",
+    exception_handling: "When something goes wrong",
+    first_sale: "How the first sale works",
+  };
+  return (
+    <div className="space-y-4">
+      <section className={panel + " p-5 sm:p-7"}>
+        <div className="grid gap-6 lg:grid-cols-2">
+          <div className="space-y-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-amber-300">
+              The business problem
+            </p>
+            <h3 className="text-xl font-semibold">Who needs this, and why?</h3>
+            <Field label="Customer and buyer">{problem.customer}</Field>
+            <Field label="When the problem occurs">{problem.trigger}</Field>
+            <Field label="How it is handled today">
+              {problem.currentProcess}
+            </Field>
+            <Field label="What breaks and what it costs them">
+              {problem.painAndCost}
+            </Field>
+            <Field label="Why they might pay">{problem.willingnessToPay}</Field>
+          </div>
+          <div className="space-y-4 border-white/10 lg:border-l lg:pl-6">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#C6FF32]">
+              The proposed solution
+            </p>
+            <h3 className="text-xl font-semibold">What we actually sell</h3>
+            <p className="text-base leading-relaxed text-zinc-200">
+              {solution.offer}
+            </p>
+            <Field label="Before vs. after">{solution.beforeAndAfter}</Field>
+            <Field label="How it delivers the result">
+              {solution.deliveryMechanism}
+            </Field>
+            <Field label="What it does not do">{solution.boundaries}</Field>
+            <div className="rounded-lg border border-white/10 bg-white/[0.035] p-4">
+              <Field label="Evidence vs. untested assumptions">
+                {problem.evidenceAndUnknowns}
+              </Field>
+              <div className="mt-2">
+                <References
+                  ids={[
+                    ...new Set(
+                      idea.plan.demandSignals.flatMap((s) => s.sourceIds),
+                    ),
+                  ]}
+                  idea={idea}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <Section title="How the solution works — from input to result" open>
+        <ol className="space-y-3">
+          {solution.steps.map((step, i) => (
+            <li
+              key={i}
+              className="grid gap-3 rounded-xl border border-white/10 p-4 sm:grid-cols-[34px_minmax(0,1fr)]"
+            >
+              <span className="grid size-8 place-items-center rounded-full border border-lime-300/30 bg-lime-300/10 font-bold text-[#C6FF32]">
+                {i + 1}
+              </span>
+              <div>
+                <h4 className="mb-3 font-semibold">{step.step}</h4>
+                <div className="grid gap-3 md:grid-cols-3">
+                  <Field label="Customer">{step.customer}</Field>
+                  <Field label="System / operator">{step.system}</Field>
+                  <Field label="Result">{step.result}</Field>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </Section>
+      <Section title="Worked examples" open>
+        <p className="text-sm text-zinc-400">
+          Fictional situations to show how the proposed business would work —
+          not customers, testimonials or proven results.
+        </p>
+        {examples.map((example) => (
+          <article
+            key={example.kind}
+            className="space-y-4 rounded-xl border border-white/10 bg-white/[0.025] p-4 sm:p-5"
+          >
+            <div>
+              <p className="text-xs font-semibold text-[#C6FF32]">
+                {exampleLabels[example.kind]}
+              </p>
+              <h4 className="mt-1 text-lg font-semibold">{example.title}</h4>
+              <p className="mt-2 text-sm leading-relaxed text-zinc-300">
+                {example.scenario}
+              </p>
+            </div>
+            <Field label="Example input">{example.input}</Field>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-lg bg-amber-500/[0.06] p-3">
+                <Field label="Without our product">{example.oldWay}</Field>
+              </div>
+              <div className="rounded-lg bg-lime-400/[0.06] p-3">
+                <Field label="With our product">{example.newWay}</Field>
+              </div>
+            </div>
+            <div className="rounded-lg border border-lime-300/20 bg-[#06090c] p-4">
+              <Field label="Example of what the customer receives">
+                {example.output}
+              </Field>
+            </div>
+            <Fields
+              items={[
+                ["What success would look like", example.outcomeToMeasure],
+                ["Assumption to validate", example.assumption],
+              ]}
+            />
+          </article>
+        ))}
+      </Section>
+      <Section title="How we make money and get the first customers" open>
+        <Fields
+          items={[
+            ["Offer and payment", execution.offerAndBilling],
+            [
+              "First ten customers (validation hypothesis)",
+              execution.firstTenCustomers,
+            ],
+          ]}
+        />
+        <div className="rounded-xl border border-white/10 p-4">
+          <p className="mb-3 text-sm font-semibold">
+            Illustrative monthly unit economics — existing plan assumptions
+          </p>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Average revenue / customer">
+              {money(p.avgMonthlyRevenuePerCustomerInr)}
+            </Field>
+            <Field label="Variable cost / customer">
+              {money(p.variableCostPerCustomerInr)}
+            </Field>
+            <Field label="Contribution / customer">
+              {money(e.contributionPerCustomerInr)}
+            </Field>
+          </div>
+          <p className="mt-3 text-sm text-zinc-400">
+            {money(e.monthlyFixedInr)} monthly fixed and operator costs ÷{" "}
+            {money(e.contributionPerCustomerInr)} contribution per customer ={" "}
+            {e.breakEvenCustomers} paying customers to break even (rounded up).
+            Estimates, not forecasts; see full economics below.
+          </p>
+        </div>
+      </Section>
+      <Section title="Practical execution plan" open>
+        <Field label="Build order for the minimum viable product">
+          {execution.mvpBuildOrder}
+        </Field>
+        <h4 className="font-semibold">First week — validate before building</h4>
+        <div className="space-y-2">
+          {execution.firstWeek.map((task, i) => (
+            <div key={i} className="rounded-xl border border-white/10 p-4">
+              <p className="font-semibold">{task.task}</p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                <Field label="Responsible">{task.who}</Field>
+                <Field label="Deliverable">{task.deliverable}</Field>
+                <Field label="Pass gate">{task.passGate}</Field>
+              </div>
+            </div>
+          ))}
+        </div>
+        <Fields
+          items={[
+            ["A typical working day", execution.dayToDay],
+            ["How handover actually works", execution.handoverExample],
+            ["If delivery fails", execution.failureResponse],
+            ["Evidence needed before proceeding", execution.validationDecision],
+          ]}
+        />
+      </Section>
+    </div>
+  );
+}
 function Report({ idea }: { idea: OpportunityIdea }) {
   const p = idea.plan,
     e = idea.economics;
@@ -205,6 +392,7 @@ function Report({ idea }: { idea: OpportunityIdea }) {
           ))}
         </div>
       </div>
+      <DetailedBusinessCase idea={idea} />
       <div className="rounded-2xl border border-[#C6FF32]/30 bg-[#10170e] p-5 sm:p-7">
         <div className="flex items-center gap-2 text-sm font-semibold text-[#C6FF32]">
           <Target className="size-5" /> North Star metric
@@ -229,7 +417,7 @@ function Report({ idea }: { idea: OpportunityIdea }) {
           />
         </div>
       </div>
-      <Section title="Executive business case" open>
+      <Section title="Executive business case" open={!idea.explanation}>
         <Fields
           items={[
             ["Problem", p.executiveCase.problem],
@@ -716,7 +904,10 @@ export default function OpportunityStudio() {
       setSettings((s) => s ?? data.settings);
       if (data.run?.status === "failed" || data.run?.status === "completed") {
         setNotice((message) =>
-          message.startsWith("Research started.") ? "" : message,
+          message.startsWith("Research started.") ||
+          message.startsWith("Explanation started.")
+            ? ""
+            : message,
         );
       }
       setLoadError("");
@@ -760,6 +951,16 @@ export default function OpportunityStudio() {
       setHistoryIdea(null);
       setNotice(
         "Research started. The complete plan will appear here when it passes validation.",
+      );
+    });
+  const expand = () =>
+    void mutate(async () => {
+      if (!overview?.current) return;
+      await request(`/ideas/${overview.current.id}/explanation`, {
+        method: "POST",
+      });
+      setNotice(
+        "Explanation started. The current idea and its original research are preserved.",
       );
     });
   const save = () =>
@@ -823,7 +1024,9 @@ export default function OpportunityStudio() {
             <Search className="size-4" />
           )}
           {running
-            ? `Researching ${overview?.run?.round ?? 1}/${overview?.run?.maxRounds ?? 1}`
+            ? overview?.run?.kind === "explanation"
+              ? "Expanding current plan…"
+              : `Researching ${overview?.run?.round ?? 1}/${overview?.run?.maxRounds ?? 1}`
             : current?.status === "rejected"
               ? "Research next idea"
               : overview?.run?.status === "failed"
@@ -880,7 +1083,13 @@ export default function OpportunityStudio() {
                 <p className="mt-1 text-xs leading-relaxed text-zinc-400">
                   {running
                     ? overview.run?.stage === "planning"
-                      ? overview.run.planSection === "execution" ? "Part 2 of 2 · Operations, roadmap, North Star and risk checks…" : "Part 1 of 2 · Market evidence, competition, product and economics…"
+                      ? overview.run.kind === "explanation"
+                        ? "Expanding the current idea with problem, solution and worked examples…"
+                        : overview.run.planSection === "explanation"
+                          ? "Part 3 of 3 · Problem, solution walkthrough, examples and practical launch plan…"
+                          : overview.run.planSection === "execution"
+                            ? "Part 2 of 3 · Operations, roadmap, North Star and risk checks…"
+                            : "Part 1 of 3 · Market evidence, competition, product and economics…"
                       : overview.run?.stage === "validation"
                         ? "Checking evidence, founder constraints and rejected ideas…"
                         : "Searching public market and competitor evidence…"
@@ -1059,7 +1268,7 @@ export default function OpportunityStudio() {
                       {current?.status === "pending" && (
                         <button
                           className={primary}
-                          disabled={busy}
+                          disabled={busy || running}
                           onClick={() => {
                             setDecision("proceed");
                             setNote("");
@@ -1070,7 +1279,7 @@ export default function OpportunityStudio() {
                       )}
                       <button
                         className={secondary + " text-rose-200"}
-                        disabled={busy}
+                        disabled={busy || running}
                         onClick={() => {
                           setDecision("rejected");
                           setNote("");
@@ -1115,7 +1324,9 @@ export default function OpportunityStudio() {
                             decision === "proceed" ? primary : secondary
                           }
                           disabled={
-                            busy || (decision === "rejected" && !note.trim())
+                            busy ||
+                            running ||
+                            (decision === "rejected" && !note.trim())
                           }
                         >
                           Confirm{" "}
@@ -1133,6 +1344,48 @@ export default function OpportunityStudio() {
                   )}
                 </div>
               )}
+              {!idea.explanation &&
+                !historyIdea &&
+                current?.status !== "rejected" && (
+                  <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-lime-300/25 bg-lime-300/5 p-4 sm:p-5">
+                    <div className="max-w-2xl">
+                      <h3 className="font-semibold text-[#C6FF32]">
+                        Understand this business in detail
+                      </h3>
+                      <p className="mt-1 text-sm text-zinc-300">
+                        This saved idea uses the older report format. Expand its
+                        problem, solution, three worked examples and practical
+                        launch plan without rejecting it or changing its
+                        research.
+                      </p>
+                      {!running &&
+                        overview.canExplain === false &&
+                        overview.explainBlockedReason && (
+                          <p className="mt-2 text-xs text-amber-200">
+                            {overview.explainBlockedReason}
+                          </p>
+                        )}
+                    </div>
+                    <button
+                      className={primary}
+                      disabled={
+                        busy || running || overview.canExplain === false
+                      }
+                      onClick={expand}
+                    >
+                      {running && overview.run?.kind === "explanation" ? (
+                        <>
+                          <Loader2 className="size-4 animate-spin" />
+                          Expanding…
+                        </>
+                      ) : (
+                        <>
+                          Expand business plan <ArrowRight className="size-4" />
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
               <Report idea={idea} />
             </>
           ) : (
@@ -1144,9 +1397,9 @@ export default function OpportunityStudio() {
                   : "Your first opportunity is waiting to be researched"}
               </h2>
               <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-zinc-400">
-                Market evidence, competitive gaps, unit economics, automation
-                workflows, a 90-day roadmap and a measurable North Star will
-                appear in one decision-ready plan.
+                A clear customer problem, concrete solution, worked examples,
+                market evidence, unit economics, automation workflows and an
+                actionable 90-day plan will appear here.
               </p>
             </div>
           )}
